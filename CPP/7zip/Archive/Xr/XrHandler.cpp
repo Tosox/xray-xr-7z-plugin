@@ -2342,6 +2342,16 @@ static bool ParseSoundEnvironment(const std::vector<Byte> &file,
     return true;
 }
 
+static bool TryReadSoundEnvironmentEntryName(const std::vector<Byte> &data, std::string &name)
+{
+    name.clear();
+    if (data.size() < 4)
+        return false;
+    UInt64 pos = 4;
+    const UInt64 end = data.size();
+    return ReadCStringAdv(data, pos, end, name) && !name.empty();
+}
+
 static bool BuildSoundEnvironmentFromBin(const std::vector<CUpdateEntry> &files, std::vector<Byte> &out)
 {
     out.clear();
@@ -3079,6 +3089,20 @@ static bool TryReadGameMtlMaterialId(const std::vector<Byte> &data, UInt32 &id)
         return false;
     id = ReadLE32(&data[(size_t)c->DataOffset]);
     return true;
+}
+
+static bool TryReadGameMtlMaterialName(const std::vector<Byte> &data, std::string &name)
+{
+    name.clear();
+    std::vector<CChunk> chunks;
+    if (!ParseChunks(data, 0, data.size(), chunks))
+        return false;
+    const CChunk *c = FindChunkById(chunks, 0x1000);
+    if (!c || c->Size < 4)
+        return false;
+    UInt64 pos = c->DataOffset + 4;
+    const UInt64 end = c->DataOffset + c->Size;
+    return ReadCStringAdv(data, pos, end, name) && !name.empty();
 }
 
 static bool TryReadGameMtlPairId(const std::vector<Byte> &data, UInt32 &id)
@@ -4279,35 +4303,87 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
     if (!outStream || !updateCallback)
         return E_INVALIDARG;
     const bool binMode = (_mode == EMode::Bin);
+    auto isSupportedBinRename = [&](const std::string &oldPathA) -> bool
+    {
+        switch (_formatKind)
+        {
+            case EFormatKind::Shaders:
+                return StartsWithNoCaseAscii(oldPathA, "BLENDERS\\") && EndsWithNoCaseAscii(oldPathA, ".bin");
+            case EFormatKind::ShadersXrlc:
+                return StartsWithNoCaseAscii(oldPathA, "SHADERS_XRLC\\") && EndsWithNoCaseAscii(oldPathA, ".bin");
+            default:
+                return false;
+        }
+    };
+    auto isSupportedNewBinItem = [&](const std::string &pathA, const std::vector<Byte> &data) -> bool
+    {
+        const std::string lowerPath = ToLowerAscii(pathA);
+        switch (_formatKind)
+        {
+            case EFormatKind::SoundEnvironment:
+            {
+                if (!StartsWithNoCaseAscii(pathA, "SENVIRONMENT\\") || !EndsWithNoCaseAscii(pathA, ".bin"))
+                    return false;
+                std::string nameA;
+                if (!TryReadSoundEnvironmentEntryName(data, nameA))
+                    return false;
+                std::string canonical = "SENVIRONMENT\\" + nameA + ".bin";
+                NormalizePathA(canonical);
+                return lowerPath == ToLowerAscii(canonical);
+            }
+            case EFormatKind::GameMtl:
+            {
+                if (lowerPath == "version.bin" || lowerPath == "autoinc.bin")
+                    return true;
+                if (StartsWithNoCaseAscii(pathA, "MATERIALS\\") && EndsWithNoCaseAscii(pathA, ".bin"))
+                {
+                    std::string nameA;
+                    if (!TryReadGameMtlMaterialName(data, nameA))
+                        return false;
+                    std::string canonical = "MATERIALS\\" + nameA + ".bin";
+                    NormalizePathA(canonical);
+                    return lowerPath == ToLowerAscii(canonical);
+                }
+                if (StartsWithNoCaseAscii(pathA, "MATERIAL_PAIRS\\") && EndsWithNoCaseAscii(pathA, ".bin"))
+                {
+                    UInt32 id = 0;
+                    if (!TryReadGameMtlPairId(data, id))
+                        return false;
+                    const std::string canonical = "MATERIAL_PAIRS\\" + std::to_string((unsigned long long)id) + ".bin";
+                    return lowerPath == ToLowerAscii(canonical);
+                }
+                return false;
+            }
+            default:
+                return true;
+        }
+    };
     bool hadShaderConstantsSection = false;
     bool hadShaderMatricesSection = false;
     std::vector<CUpdateEntry> files;
     std::map<std::string, size_t> lowerToIndex;
-    // LTX mode exposes synthetic root documents that must survive every rebuild unchanged
+    // Synthetic control documents are generated views, so they cannot be renamed or removed in-place.
     std::vector<std::string> requiredSyntheticControls;
-    if (!binMode)
+    for (unsigned i = 0; i < _items.Size(); ++i)
     {
-        for (unsigned i = 0; i < _items.Size(); ++i)
+        const CItem &item = _items[i];
+        if (item.Path.IsEmpty())
+            continue;
+        std::string itemPath = PathToAnsi(item.Path);
+        NormalizePathA(itemPath);
+        if (itemPath.empty())
+            continue;
+        const std::string lowerItemPath = ToLowerAscii(itemPath);
+        if (!item.IsDir && IsSyntheticControlPathLower(lowerItemPath))
+            requiredSyntheticControls.push_back(lowerItemPath);
+        if (!binMode && _formatKind == EFormatKind::Shaders)
         {
-            const CItem &item = _items[i];
-            if (item.Path.IsEmpty())
-                continue;
-            std::string itemPath = PathToAnsi(item.Path);
-            NormalizePathA(itemPath);
-            if (itemPath.empty())
-                continue;
-            const std::string lowerItemPath = ToLowerAscii(itemPath);
-            if (!item.IsDir && IsSyntheticControlPathLower(lowerItemPath))
-                requiredSyntheticControls.push_back(lowerItemPath);
-            if (_formatKind == EFormatKind::Shaders)
-            {
-                if (lowerItemPath == "constants"
-                    || (!item.IsDir && StartsWithNoCaseAscii(itemPath, "CONSTANTS\\") && EndsWithNoCaseAscii(itemPath, ".ltx")))
-                    hadShaderConstantsSection = true;
-                if (lowerItemPath == "matrices"
-                    || (!item.IsDir && StartsWithNoCaseAscii(itemPath, "MATRICES\\") && EndsWithNoCaseAscii(itemPath, ".ltx")))
-                    hadShaderMatricesSection = true;
-            }
+            if (lowerItemPath == "constants"
+                || (!item.IsDir && StartsWithNoCaseAscii(itemPath, "CONSTANTS\\") && EndsWithNoCaseAscii(itemPath, ".ltx")))
+                hadShaderConstantsSection = true;
+            if (lowerItemPath == "matrices"
+                || (!item.IsDir && StartsWithNoCaseAscii(itemPath, "MATRICES\\") && EndsWithNoCaseAscii(itemPath, ".ltx")))
+                hadShaderMatricesSection = true;
         }
     }
     for (UInt32 i = 0; i < numItems; ++i)
@@ -4375,6 +4451,17 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
         if (pathA.empty())
             continue;
         const std::string lower = ToLowerAscii(pathA);
+        if (binMode && indexInArc < (UInt32)_items.Size())
+        {
+            std::string oldPathA = PathToAnsi(_items[(int)indexInArc].Path);
+            NormalizePathA(oldPathA);
+            const std::string oldLower = ToLowerAscii(oldPathA);
+            // Most bin-mode views derive their names from the embedded payload, not the archive path.
+            if (!oldLower.empty() && oldLower != lower && !isSupportedBinRename(oldPathA))
+                return E_INVALIDARG;
+        }
+        if (binMode && !isDir && newData != 0 && indexInArc >= (UInt32)_items.Size() && !isSupportedNewBinItem(pathA, data))
+            return E_INVALIDARG;
         std::map<std::string, size_t>::const_iterator it = lowerToIndex.find(lower);
         if (it == lowerToIndex.end())
         {
@@ -4394,12 +4481,12 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
             files[it->second].TemplateBytes.swap(templateBytes);
         }
     }
+    // Missing one here means the user tried to rename or delete a generated control view.
+    for (size_t i = 0; i < requiredSyntheticControls.size(); ++i)
+        if (lowerToIndex.find(requiredSyntheticControls[i]) == lowerToIndex.end())
+            return E_INVALIDARG;
     if (!binMode)
     {
-        // Missing one here means the user tried to rename or delete a generated control view
-        for (size_t i = 0; i < requiredSyntheticControls.size(); ++i)
-            if (lowerToIndex.find(requiredSyntheticControls[i]) == lowerToIndex.end())
-                return E_INVALIDARG;
         if (_formatKind == EFormatKind::Shaders)
         {
             bool hasConstants = false;
