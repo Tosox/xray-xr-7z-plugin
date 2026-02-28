@@ -1226,10 +1226,10 @@ static bool ParseShaders(const std::vector<Byte> &file,
     const CChunk *matrices = FindChunkById(top, 1);
     const CChunk *blenders = FindChunkById(top, 2);
     const CChunk *namesChunk = FindChunkById(top, 3);
-    if (!blenders || !namesChunk)
+    if (!blenders)
         return false;
     std::vector<UString> names;
-    if (!ParseNamesChunk(file, *namesChunk, names))
+    if (namesChunk && !ParseNamesChunk(file, *namesChunk, names))
         return false;
     std::vector<CChunk> blenderChunks;
     if (!ParseChunks(file, blenders->DataOffset, blenders->Size, blenderChunks))
@@ -1242,8 +1242,14 @@ static bool ParseShaders(const std::vector<Byte> &file,
             AddRawItem(items, file, L"MATRICES.bin", matrices->DataOffset, matrices->Size);
         for (size_t i = 0; i < blenderChunks.size(); ++i)
         {
-            UString name = (i < names.size()) ? names[i] : MakeIndexedName(L"unnamed_", i);
+            UString name;
+            if (i < names.size())
+                name = names[i];
+            else
+                name = PathFromAnsi(ReadFixedCString(file, blenderChunks[i].DataOffset + 8, 128), L"unnamed");
             NormalizePath(name);
+            if (name.IsEmpty())
+                name = MakeIndexedName(L"unnamed_", i);
             UString path = L"BLENDERS\\";
             path += name;
             path += L".bin";
@@ -1269,8 +1275,14 @@ static bool ParseShaders(const std::vector<Byte> &file,
     }
     for (size_t i = 0; i < blenderChunks.size(); ++i)
     {
-        UString name = (i < names.size()) ? names[i] : MakeIndexedName(L"unnamed_", i);
+        UString name;
+        if (i < names.size())
+            name = names[i];
+        else
+            name = PathFromAnsi(ReadFixedCString(file, blenderChunks[i].DataOffset + 8, 128), L"unnamed");
         NormalizePath(name);
+        if (name.IsEmpty())
+            name = MakeIndexedName(L"unnamed_", i);
         std::string text;
         if (!ParseBlenderLtxText(file, blenderChunks[i], text))
         {
@@ -2034,8 +2046,6 @@ static bool BuildShadersFromBin(const std::vector<CUpdateEntry> &files, std::vec
             blenders.push_back(b);
         }
     }
-    if (blenders.empty())
-        return false;
     std::vector<Byte> blenderChunk;
     std::vector<Byte> namesChunk;
     WriteLE32(namesChunk, (UInt32)blenders.size());
