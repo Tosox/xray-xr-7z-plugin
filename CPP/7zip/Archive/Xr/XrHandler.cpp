@@ -2132,6 +2132,35 @@ static bool ParseLanims(const std::vector<Byte> &file,
     return true;
 }
 
+static bool TryValidateLanimEntry(const std::vector<Byte> &data)
+{
+    std::vector<CChunk> sub;
+    if (!ParseChunks(data, 0, data.size(), sub))
+        return false;
+    const CChunk *hdr = FindChunkById(sub, 1);
+    const CChunk *keys = FindChunkById(sub, 2);
+    if (!hdr || !keys)
+        return false;
+    UInt64 pos = hdr->DataOffset;
+    const UInt64 end = hdr->DataOffset + hdr->Size;
+    std::string nameA;
+    if (!ReadCStringAdv(data, pos, end, nameA) || end - pos < 8)
+        return false;
+    pos += 8;
+    if (pos != end)
+        return false;
+    pos = keys->DataOffset;
+    const UInt64 keysEnd = keys->DataOffset + keys->Size;
+    if (keysEnd - pos < 4)
+        return false;
+    const UInt32 count = ReadLE32(&data[(size_t)pos]);
+    pos += 4;
+    if ((UInt64)count * 8ULL > keysEnd - pos)
+        return false;
+    pos += (UInt64)count * 8ULL;
+    return pos == keysEnd;
+}
+
 static bool BuildLanimsFromBin(const std::vector<CUpdateEntry> &files, std::vector<Byte> &out)
 {
     out.clear();
@@ -2146,6 +2175,8 @@ static bool BuildLanimsFromBin(const std::vector<CUpdateEntry> &files, std::vect
     {
         if (!StartsWithNoCaseAscii(files[i].Path, "LANIMS\\") || !EndsWithNoCaseAscii(files[i].Path, ".bin"))
             continue;
+        if (!TryValidateLanimEntry(files[i].Data))
+            return false;
         CLanimRec rec;
         rec.Order = INT_MAX;
         rec.Path = ToLowerAscii(files[i].Path);
@@ -2352,6 +2383,26 @@ static bool TryReadSoundEnvironmentEntryName(const std::vector<Byte> &data, std:
     return ReadCStringAdv(data, pos, end, name) && !name.empty();
 }
 
+static bool TryValidateSoundEnvironmentEntry(const std::vector<Byte> &data)
+{
+    if (data.size() < 4)
+        return false;
+    const UInt32 version = ReadLE32(data.data());
+    UInt64 pos = 4;
+    const UInt64 end = data.size();
+    std::string nameA;
+    if (!ReadCStringAdv(data, pos, end, nameA) || end - pos < 12ULL * 4ULL)
+        return false;
+    pos += 12ULL * 4ULL;
+    if (version > 3)
+    {
+        if (end - pos < 4)
+            return false;
+        pos += 4;
+    }
+    return pos == end;
+}
+
 static bool BuildSoundEnvironmentFromBin(const std::vector<CUpdateEntry> &files, std::vector<Byte> &out)
 {
     out.clear();
@@ -2359,7 +2410,11 @@ static bool BuildSoundEnvironmentFromBin(const std::vector<CUpdateEntry> &files,
     for (size_t i = 0; i < files.size(); ++i)
     {
         if (StartsWithNoCaseAscii(files[i].Path, "SENVIRONMENT\\") && EndsWithNoCaseAscii(files[i].Path, ".bin"))
+        {
+            if (!TryValidateSoundEnvironmentEntry(files[i].Data))
+                return false;
             entries.push_back(&files[i].Data);
+        }
     }
     if (entries.empty())
         return false;
@@ -3132,6 +3187,8 @@ static bool BuildGameMtlFromBin(const std::vector<CUpdateEntry> &files, std::vec
         const std::string lower = ToLowerAscii(files[i].Path);
         if (lower == "version.bin")
         {
+            if (files[i].Data.size() != 2)
+                return false;
             version = files[i].Data;
             hasVersion = true;
             continue;
@@ -3144,26 +3201,26 @@ static bool BuildGameMtlFromBin(const std::vector<CUpdateEntry> &files, std::vec
         }
         if (StartsWithNoCaseAscii(files[i].Path, "MATERIALS\\") && EndsWithNoCaseAscii(files[i].Path, ".bin"))
         {
+            CChunk chunk = { 0, 0, (UInt32)files[i].Data.size() };
+            CGameMtlMaterial mat;
+            if (!ParseGameMtlMaterialDef(files[i].Data, chunk, mat))
+                return false;
             materials.push_back(&files[i].Data);
-            UInt32 id;
-            if (TryReadGameMtlMaterialId(files[i].Data, id))
-            {
-                if (!hasMaterialIds || id > maxMaterialId)
-                    maxMaterialId = id;
-                hasMaterialIds = true;
-            }
+            if (!hasMaterialIds || mat.Id > maxMaterialId)
+                maxMaterialId = mat.Id;
+            hasMaterialIds = true;
             continue;
         }
         if (StartsWithNoCaseAscii(files[i].Path, "MATERIAL_PAIRS\\") && EndsWithNoCaseAscii(files[i].Path, ".bin"))
         {
+            CChunk chunk = { 0, 0, (UInt32)files[i].Data.size() };
+            CGameMtlPair pair;
+            if (!ParseGameMtlPairDef(files[i].Data, chunk, pair))
+                return false;
             pairs.push_back(&files[i].Data);
-            UInt32 id;
-            if (TryReadGameMtlPairId(files[i].Data, id))
-            {
-                if (!hasPairIds || id > maxPairId)
-                    maxPairId = id;
-                hasPairIds = true;
-            }
+            if (!hasPairIds || pair.Id > maxPairId)
+                maxPairId = pair.Id;
+            hasPairIds = true;
             continue;
         }
     }
