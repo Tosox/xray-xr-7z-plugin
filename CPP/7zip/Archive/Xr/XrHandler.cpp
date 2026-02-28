@@ -2672,11 +2672,9 @@ static bool ParseShadersXrlc(const std::vector<Byte> &file,
     bool binMode,
     CObjectVector<CItem> &items)
 {
-    if (file.empty() || (file.size() % 0x90) != 0)
+    if ((file.size() % 0x90) != 0)
         return false;
     const size_t count = file.size() / 0x90;
-    if (count == 0)
-        return false;
     if (binMode)
     {
         for (size_t i = 0; i < count; ++i)
@@ -2733,7 +2731,7 @@ static bool BuildShadersXrlcFromBin(const std::vector<CUpdateEntry> &files, std:
             SetFixedCString(record.data(), 0x80, pathName);
         out.insert(out.end(), record.begin(), record.end());
     }
-    return !out.empty();
+    return true;
 }
 
 static bool BuildShadersXrlcFromLtx(const std::vector<CUpdateEntry> &files, std::vector<Byte> &out)
@@ -2764,8 +2762,6 @@ static bool BuildShadersXrlcFromLtx(const std::vector<CUpdateEntry> &files, std:
     const size_t templateCount = root->TemplateBytes.size() / 0x90;
     if (count == 0)
         count = (UInt32)templateCount;
-    if (count == 0)
-        return false;
     out.clear();
     out.reserve((size_t)count * 0x90);
     for (UInt32 i = 0; i < count; ++i)
@@ -4450,16 +4446,17 @@ HRESULT CHandler::Parse()
     _formatKind = EFormatKind::Unknown;
     if (!_stream)
         return E_FAIL;
-    if (_phySize < 8)
-        return S_FALSE;
     if (_phySize > (UInt64)SIZE_MAX)
         return E_FAIL;
     std::vector<Byte> file((size_t)_phySize);
-    RINOK(SeekAbs(_stream, 0));
-    RINOK(ReadExact(_stream, file.data(), file.size()));
+    if (_phySize != 0)
+    {
+        RINOK(SeekAbs(_stream, 0));
+        RINOK(ReadExact(_stream, file.data(), file.size()));
+    }
     const bool binMode = (_mode == EMode::Bin);
     std::vector<CChunk> top;
-    if (ParseChunks(file, 0, _phySize, top))
+    if (_phySize >= 8 && ParseChunks(file, 0, _phySize, top))
     {
         if (ParseShaders(file, top, binMode, _items))
         {
