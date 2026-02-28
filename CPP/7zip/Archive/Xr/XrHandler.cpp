@@ -2518,15 +2518,12 @@ static bool BuildShadersXrlcFromBin(const std::vector<CUpdateEntry> &files, std:
         if (files[i].Data.size() != 0x90)
             return false;
         std::vector<Byte> record = files[i].Data;
-        // Preserve byte-identical round-trips unless the entry was actually renamed.
-        if (files[i].TemplateBytes.size() == 0x90)
-        {
-            std::string templateName = ReadFixedCString(files[i].TemplateBytes, 0, 0x80);
-            NormalizePathA(templateName);
-            const std::string pathName = files[i].Path.substr(13, files[i].Path.size() - 17);
-            if (ToLowerAscii(templateName) != ToLowerAscii(pathName))
-                SetFixedCString(record.data(), 0x80, pathName);
-        }
+        const std::string pathName = files[i].Path.substr(13, files[i].Path.size() - 17);
+        std::string storedName = ReadFixedCString(record, 0, 0x80);
+        NormalizePathA(storedName);
+        // The archive path is authoritative for new entries and explicit renames.
+        if (ToLowerAscii(storedName) != ToLowerAscii(pathName))
+            SetFixedCString(record.data(), 0x80, pathName);
         out.insert(out.end(), record.begin(), record.end());
     }
     return !out.empty();
@@ -3821,6 +3818,45 @@ static bool ParseParticles(const std::vector<Byte> &file,
     return true;
 }
 
+static bool TryReadParticleBinCanonicalPath(const std::string &pathA,
+    const std::vector<Byte> &data,
+    std::string &canonicalPath)
+{
+    canonicalPath.clear();
+    const std::string lowerPath = ToLowerAscii(pathA);
+    if (lowerPath == "particles.ltx")
+    {
+        canonicalPath = "particles.ltx";
+        return true;
+    }
+    if (EndsWithNoCaseAscii(pathA, ".fg"))
+    {
+        if (data.size() != 0x248)
+            return false;
+        std::string nameA = ReadFixedCString(data, 0, 0x248);
+        if (nameA.empty())
+            return false;
+        canonicalPath = "firstgen\\" + nameA + ".fg";
+        NormalizePathA(canonicalPath);
+        return !canonicalPath.empty();
+    }
+    if (EndsWithNoCaseAscii(pathA, ".pe") || EndsWithNoCaseAscii(pathA, ".pg"))
+    {
+        CChunk chunk;
+        chunk.Id = 0;
+        chunk.DataOffset = 0;
+        chunk.Size = (UInt32)data.size();
+        std::string nameA;
+        if (!ParseParticleNamedChunk(data, chunk, nameA) || nameA.empty())
+            return false;
+        canonicalPath = nameA;
+        canonicalPath += EndsWithNoCaseAscii(pathA, ".pe") ? ".pe" : ".pg";
+        NormalizePathA(canonicalPath);
+        return !canonicalPath.empty();
+    }
+    return false;
+}
+
 static bool TryParseParticlesVersion(const std::vector<Byte> &data, UInt16 &version)
 {
     version = 1;
@@ -4320,6 +4356,12 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
         const std::string lowerPath = ToLowerAscii(pathA);
         switch (_formatKind)
         {
+            case EFormatKind::Shaders:
+                if (lowerPath == "constants.bin" || lowerPath == "matrices.bin")
+                    return true;
+                return StartsWithNoCaseAscii(pathA, "BLENDERS\\") && EndsWithNoCaseAscii(pathA, ".bin");
+            case EFormatKind::ShadersXrlc:
+                return StartsWithNoCaseAscii(pathA, "SHADERS_XRLC\\") && EndsWithNoCaseAscii(pathA, ".bin");
             case EFormatKind::SoundEnvironment:
             {
                 if (!StartsWithNoCaseAscii(pathA, "SENVIRONMENT\\") || !EndsWithNoCaseAscii(pathA, ".bin"))
@@ -4354,6 +4396,49 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
                 }
                 return false;
             }
+            case EFormatKind::Lanims:
+            {
+                if (!StartsWithNoCaseAscii(pathA, "LANIMS\\") || !EndsWithNoCaseAscii(pathA, ".bin"))
+                    return false;
+                const std::string name = lowerPath.substr(7, lowerPath.size() - 11);
+                if (!StartsWithNoCaseAscii(name, "item_"))
+                    return false;
+                const char *num = name.c_str() + 5;
+                char *end = NULL;
+                const long parsed = strtol(num, &end, 10);
+                return end != num && *end == '\0' && parsed >= 0 && parsed <= INT_MAX;
+            }
+            case EFormatKind::Particles:
+            {
+                std::string canonical;
+                if (!TryReadParticleBinCanonicalPath(pathA, data, canonical))
+                    return false;
+                return lowerPath == ToLowerAscii(canonical);
+            }
+            default:
+                return true;
+        }
+    };
+    auto isSupportedNewLtxItem = [&](const std::string &pathA, bool isDir) -> bool
+    {
+        const std::string lowerPath = ToLowerAscii(pathA);
+        switch (_formatKind)
+        {
+            case EFormatKind::GameMtl:
+                if (isDir)
+                    return StartsWithNoCaseAscii(pathA, "MATERIALS\\") || StartsWithNoCaseAscii(pathA, "MATERIAL_PAIRS\\");
+                if (lowerPath == "game_materials.ltx" || lowerPath == "version.bin" || lowerPath == "autoinc.bin")
+                    return true;
+                if ((StartsWithNoCaseAscii(pathA, "MATERIALS\\") || StartsWithNoCaseAscii(pathA, "MATERIAL_PAIRS\\"))
+                    && (EndsWithNoCaseAscii(pathA, ".ltx") || EndsWithNoCaseAscii(pathA, ".bin")))
+                    return true;
+                return false;
+            case EFormatKind::ShadersXrlc:
+                if (isDir)
+                    return StartsWithNoCaseAscii(pathA, "SHADERS_XRLC\\");
+                if (lowerPath == "shaders_xrlc.ltx")
+                    return true;
+                return StartsWithNoCaseAscii(pathA, "SHADERS_XRLC\\") && EndsWithNoCaseAscii(pathA, ".bin");
             default:
                 return true;
         }
@@ -4461,6 +4546,8 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
                 return E_INVALIDARG;
         }
         if (binMode && !isDir && newData != 0 && indexInArc >= (UInt32)_items.Size() && !isSupportedNewBinItem(pathA, data))
+            return E_INVALIDARG;
+        if (!binMode && newData != 0 && indexInArc >= (UInt32)_items.Size() && !isSupportedNewLtxItem(pathA, isDir))
             return E_INVALIDARG;
         std::map<std::string, size_t>::const_iterator it = lowerToIndex.find(lower);
         if (it == lowerToIndex.end())
