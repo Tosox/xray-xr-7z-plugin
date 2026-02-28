@@ -2480,9 +2480,10 @@ static bool BuildSoundEnvironmentEntryFromLtx(const CUpdateEntry &file, std::vec
     const std::string name = GetPathWithoutExtAscii(file.Path);
     const std::string *value = FindFirstValueNoCase(header, "name");
     (void)value;
-    UInt32 version = 0;
+    UInt32 version = 4;
     value = FindFirstValueNoCase(header, "version");
-    if (!value || !TryParseUInt32Text(*value, version))
+    // Default to the legacy engine's native layout when the LTX omits a version.
+    if (value && !TryParseUInt32Text(*value, version))
         return false;
     static const struct CFloatKey { const char *Section; const char *Key; } kFloatKeys[12] =
     {
