@@ -362,6 +362,14 @@ static void AddTextItem(CObjectVector<CItem> &items,
     items.Add(item);
 }
 
+static void AddDirItem(CObjectVector<CItem> &items, const UString &path)
+{
+    CItem item;
+    item.Path = path;
+    item.IsDir = true;
+    items.Add(item);
+}
+
 static void CopyByteRange(const std::vector<Byte> &file, UInt64 offset, size_t size, std::vector<Byte> &out)
 {
     out.resize(size);
@@ -1242,10 +1250,22 @@ static bool ParseShaders(const std::vector<Byte> &file,
         }
         return true;
     }
-    if (constants && !ParseShaderConstantsLtx(file, *constants, items))
-        return false;
-    if (matrices && !ParseShaderMatricesLtx(file, *matrices, items))
-        return false;
+    if (constants)
+    {
+        const size_t before = items.Size();
+        if (!ParseShaderConstantsLtx(file, *constants, items))
+            return false;
+        if (items.Size() == before)
+            AddDirItem(items, L"CONSTANTS");
+    }
+    if (matrices)
+    {
+        const size_t before = items.Size();
+        if (!ParseShaderMatricesLtx(file, *matrices, items))
+            return false;
+        if (items.Size() == before)
+            AddDirItem(items, L"MATRICES");
+    }
     for (size_t i = 0; i < blenderChunks.size(); ++i)
     {
         UString name = (i < names.size()) ? names[i] : MakeIndexedName(L"unnamed_", i);
@@ -1269,6 +1289,8 @@ static bool ParseShaders(const std::vector<Byte> &file,
         path += L".ltx";
         AddTextItemFromByteRange(items, path, text, file, blenderChunks[i].DataOffset, blenderChunks[i].Size);
     }
+    if (blenderChunks.empty())
+        AddDirItem(items, L"BLENDERS");
     return true;
 }
 
