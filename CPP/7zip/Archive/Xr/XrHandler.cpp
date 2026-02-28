@@ -2660,12 +2660,79 @@ static bool BuildSoundEnvironmentFromLtx(const std::vector<CUpdateEntry> &files,
 
 static std::string ShaderXrlcFlagsToCsv(UInt32 flags)
 {
-    // Keep stkutils-compatible output: due operator precedence there,
-    // all symbolic flags are emitted when bit 0 is set, otherwise none.
-    if ((flags & 0x1) == 0)
-        return std::string();
-    return "CSF_COLLISION,CSF_RENDERING,CSF_OPTIMIZE_UV,"
-           "CSF_VERTEX_LIGHT,CSF_CAST_SHADOW,CSF_UNKNOWN_1,CSF_UNKNOWN_2,";
+    static const struct CFlagName
+    {
+        UInt32 Mask;
+        const char *Name;
+    } kFlagNames[] =
+    {
+        { 0x1,  "CSF_COLLISION" },
+        { 0x2,  "CSF_RENDERING" },
+        { 0x4,  "CSF_OPTIMIZE_UV" },
+        { 0x8,  "CSF_VERTEX_LIGHT" },
+        { 0x10, "CSF_CAST_SHADOW" },
+        { 0x20, "CSF_UNKNOWN_1" },
+        { 0x40, "CSF_UNKNOWN_2" }
+    };
+    std::string out;
+    for (unsigned i = 0; i < Z7_ARRAY_SIZE(kFlagNames); ++i)
+    {
+        if ((flags & kFlagNames[i].Mask) == 0)
+            continue;
+        out += kFlagNames[i].Name;
+        out += ',';
+    }
+    return out;
+}
+
+static bool TryParseShaderXrlcFlagsText(const std::string &value, UInt32 &flags)
+{
+    flags = 0;
+    std::vector<std::string> tokens;
+    SplitCsvTokens(value, tokens);
+    for (size_t i = 0; i < tokens.size(); ++i)
+    {
+        if (EqualsNoCaseAscii(tokens[i], "CSF_COLLISION"))
+        {
+            flags |= 0x1;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_RENDERING"))
+        {
+            flags |= 0x2;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_OPTIMIZE_UV"))
+        {
+            flags |= 0x4;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_VERTEX_LIGHT"))
+        {
+            flags |= 0x8;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_CAST_SHADOW"))
+        {
+            flags |= 0x10;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_UNKNOWN_1"))
+        {
+            flags |= 0x20;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_UNKNOWN_2"))
+        {
+            flags |= 0x40;
+            continue;
+        }
+        UInt32 numeric = 0;
+        if (!TryParseUInt32Text(tokens[i], numeric))
+            return false;
+        flags |= numeric;
+    }
+    return true;
 }
 
 static bool ParseShadersXrlc(const std::vector<Byte> &file,
@@ -2802,26 +2869,8 @@ static bool BuildShadersXrlcFromLtx(const std::vector<CUpdateEntry> &files, std:
                 if (!hasTemplate || TrimAscii(*value) != ShaderXrlcFlagsToCsv(flags))
                 {
                     UInt32 parsedFlags = 0;
-                    std::vector<std::string> tokens;
-                    SplitCsvTokens(*value, tokens);
-                    for (size_t t = 0; t < tokens.size(); ++t)
-                    {
-                        if (EqualsNoCaseAscii(tokens[t], "CSF_COLLISION")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_RENDERING")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_OPTIMIZE_UV")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_VERTEX_LIGHT")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_CAST_SHADOW")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_UNKNOWN_1")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_UNKNOWN_2"))
-                        {
-                            parsedFlags |= 0x1;
-                            continue;
-                        }
-                        UInt32 numeric = 0;
-                        if (!TryParseUInt32Text(tokens[t], numeric))
-                            return false;
-                        parsedFlags |= numeric;
-                    }
+                    if (!TryParseShaderXrlcFlagsText(*value, parsedFlags))
+                        return false;
                     flags = parsedFlags;
                 }
             }
