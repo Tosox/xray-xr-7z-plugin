@@ -4118,11 +4118,23 @@ static bool TryValidateParticleGroupEntry(const std::vector<Byte> &data)
         return false;
 
     const CChunk *effectsChunk = FindChunkById(sub, 4);
-    if (effectsChunk && effectsChunk->Size != 0)
+    const CChunk *legacyEffectsChunk = FindChunkById(sub, 7);
+    if (effectsChunk)
     {
         std::vector<CParticleGroupEffect> effects;
         if (!ParseParticleGroupEffectsChunk(data, *effectsChunk, false, effects))
             return false;
+    }
+    else if (legacyEffectsChunk)
+    {
+        std::vector<CParticleGroupEffect> effects;
+        if (!ParseParticleGroupEffectsChunk(data, *legacyEffectsChunk, true, effects))
+            return false;
+    }
+    else
+    {
+        // The engine requires either the current effects chunk or the legacy one.
+        return false;
     }
 
     return true;
