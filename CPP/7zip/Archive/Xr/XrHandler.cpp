@@ -460,6 +460,7 @@ static bool ParseNamesChunk(const std::vector<Byte> &file, const CChunk &chunk, 
 
 struct CUpdateEntry
 {
+    bool IsDir = false;
     std::string Path;
     std::vector<Byte> Data;
     std::vector<Byte> TemplateBytes;
@@ -1732,7 +1733,9 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
         }
     }
     std::string cls = "UNKNOWN";
-    std::string blenderName = GetPathStemAscii(file.Path);
+    std::string blenderName = GetRelativePathWithoutExtAscii(file.Path, "BLENDERS\\");
+    if (blenderName.empty())
+        blenderName = GetPathStemAscii(file.Path);
     std::string computer;
     UInt32 ctime = 0;
     UInt16 version = 0;
@@ -1746,9 +1749,6 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
             const std::string *value = FindFirstValueNoCase(common, "cls");
             if (value)
                 cls = *value;
-            value = FindFirstValueNoCase(common, "name");
-            if (value)
-                blenderName = *value;
             value = FindFirstValueNoCase(common, "computer");
             if (value)
                 computer = *value;
@@ -1759,7 +1759,12 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
             if (value && !TryParseUInt16Text(*value, version))
                 return false;
         }
+        // The archive path is the authoritative blender identity so archive renames persist.
+        blenderName = GetRelativePathWithoutExtAscii(file.Path, "BLENDERS\\");
+        if (blenderName.empty())
+            blenderName = GetPathStemAscii(file.Path);
         EBlenderTextSection section = EBlenderTextSection::Properties;
+        unsigned baseTextureValueCount = 0;
         size_t classPos = 0;
         size_t setPos = 0;
         for (size_t i = 0; i < props.size(); ++i)
@@ -1770,10 +1775,12 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
                 if (EqualsNoCaseAscii(prop.Name, "General"))
                 {
                     section = EBlenderTextSection::General;
+                    baseTextureValueCount = 0;
                 }
                 else if (EqualsNoCaseAscii(prop.Name, "Base Texture"))
                 {
                     section = EBlenderTextSection::BaseTexture;
+                    baseTextureValueCount = 0;
                 }
                 else
                 {
@@ -1784,9 +1791,24 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
                 }
                 continue;
             }
-            const CLtxSection *source = (section == EBlenderTextSection::General) ? general
-                : (section == EBlenderTextSection::BaseTexture) ? baseTexture
-                : properties;
+            const CLtxSection *source = properties;
+            if (section == EBlenderTextSection::General)
+            {
+                source = general;
+            }
+            else if (section == EBlenderTextSection::BaseTexture)
+            {
+                // Only the first two values after the Base Texture marker belong to that section.
+                if (baseTextureValueCount < 2)
+                {
+                    source = baseTexture;
+                    ++baseTextureValueCount;
+                }
+                else
+                {
+                    section = EBlenderTextSection::Properties;
+                }
+            }
             const std::string *value = FindFirstValueNoCase(source, prop.Name.c_str());
             if (value && !ApplyBlenderValue(*value, prop.Type, prop))
                 return false;
@@ -1814,9 +1836,6 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
         const std::string *value = FindFirstValueNoCase(common, "cls");
         if (value)
             cls = *value;
-        value = FindFirstValueNoCase(common, "name");
-        if (value)
-            blenderName = *value;
         value = FindFirstValueNoCase(common, "computer");
         if (value)
             computer = *value;
@@ -1886,6 +1905,8 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
 
 static bool BuildShadersFromLtx(const std::vector<CUpdateEntry> &files, std::vector<Byte> &out)
 {
+    bool keepEmptyConstants = false;
+    bool keepEmptyMatrices = false;
     std::vector<CUpdateEntry> binFiles;
     struct CNamedData
     {
@@ -1897,6 +1918,14 @@ static bool BuildShadersFromLtx(const std::vector<CUpdateEntry> &files, std::vec
     for (size_t i = 0; i < files.size(); ++i)
     {
         const std::string lower = ToLowerAscii(files[i].Path);
+        if (files[i].IsDir)
+        {
+            if (lower == "constants")
+                keepEmptyConstants = true;
+            else if (lower == "matrices")
+                keepEmptyMatrices = true;
+            continue;
+        }
         if (lower == "constants.bin" || lower == "matrices.bin"
             || (StartsWithNoCaseAscii(files[i].Path, "BLENDERS\\") && EndsWithNoCaseAscii(files[i].Path, ".bin")))
         {
@@ -1943,6 +1972,12 @@ static bool BuildShadersFromLtx(const std::vector<CUpdateEntry> &files, std::vec
             entry.Data.insert(entry.Data.end(), constantEntries[i].Data.begin(), constantEntries[i].Data.end());
         binFiles.push_back(entry);
     }
+    else if (keepEmptyConstants)
+    {
+        CUpdateEntry entry;
+        entry.Path = "CONSTANTS.bin";
+        binFiles.push_back(entry);
+    }
     if (!matrixEntries.empty())
     {
         std::stable_sort(matrixEntries.begin(), matrixEntries.end(),
@@ -1951,6 +1986,12 @@ static bool BuildShadersFromLtx(const std::vector<CUpdateEntry> &files, std::vec
         entry.Path = "MATRICES.bin";
         for (size_t i = 0; i < matrixEntries.size(); ++i)
             entry.Data.insert(entry.Data.end(), matrixEntries[i].Data.begin(), matrixEntries[i].Data.end());
+        binFiles.push_back(entry);
+    }
+    else if (keepEmptyMatrices)
+    {
+        CUpdateEntry entry;
+        entry.Path = "MATRICES.bin";
         binFiles.push_back(entry);
     }
     return BuildShadersFromBin(binFiles, out);
@@ -3800,6 +3841,8 @@ static bool BuildParticlesFromBin(const std::vector<CUpdateEntry> &files, std::v
             UInt16 parsed;
             if (TryParseParticlesVersion(files[i].Data, parsed))
             {
+                if (parsed != 1)
+                    return false;
                 version = parsed;
                 hasVersionText = true;
             }
@@ -4236,6 +4279,8 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
     if (!outStream || !updateCallback)
         return E_INVALIDARG;
     const bool binMode = (_mode == EMode::Bin);
+    bool hadShaderConstantsSection = false;
+    bool hadShaderMatricesSection = false;
     std::vector<CUpdateEntry> files;
     std::map<std::string, size_t> lowerToIndex;
     // LTX mode exposes synthetic root documents that must survive every rebuild unchanged
@@ -4245,15 +4290,24 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
         for (unsigned i = 0; i < _items.Size(); ++i)
         {
             const CItem &item = _items[i];
-            if (item.IsDir || item.Path.IsEmpty())
+            if (item.Path.IsEmpty())
                 continue;
             std::string itemPath = PathToAnsi(item.Path);
             NormalizePathA(itemPath);
             if (itemPath.empty())
                 continue;
             const std::string lowerItemPath = ToLowerAscii(itemPath);
-            if (IsSyntheticControlPathLower(lowerItemPath))
+            if (!item.IsDir && IsSyntheticControlPathLower(lowerItemPath))
                 requiredSyntheticControls.push_back(lowerItemPath);
+            if (_formatKind == EFormatKind::Shaders)
+            {
+                if (lowerItemPath == "constants"
+                    || (!item.IsDir && StartsWithNoCaseAscii(itemPath, "CONSTANTS\\") && EndsWithNoCaseAscii(itemPath, ".ltx")))
+                    hadShaderConstantsSection = true;
+                if (lowerItemPath == "matrices"
+                    || (!item.IsDir && StartsWithNoCaseAscii(itemPath, "MATRICES\\") && EndsWithNoCaseAscii(itemPath, ".ltx")))
+                    hadShaderMatricesSection = true;
+            }
         }
     }
     for (UInt32 i = 0; i < numItems; ++i)
@@ -4297,7 +4351,7 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
             isDir = _items[(int)indexInArc].IsDir;
         }
         NormalizePath(path);
-        if (isDir || path.IsEmpty())
+        if (path.IsEmpty())
             continue;
         std::vector<Byte> data;
         std::vector<Byte> templateBytes;
@@ -4325,6 +4379,7 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
         if (it == lowerToIndex.end())
         {
             CUpdateEntry entry;
+            entry.IsDir = isDir;
             entry.Path = pathA;
             entry.Data.swap(data);
             entry.TemplateBytes.swap(templateBytes);
@@ -4333,6 +4388,7 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
         }
         else
         {
+            files[it->second].IsDir = isDir;
             files[it->second].Path = pathA;
             files[it->second].Data.swap(data);
             files[it->second].TemplateBytes.swap(templateBytes);
@@ -4344,6 +4400,35 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
         for (size_t i = 0; i < requiredSyntheticControls.size(); ++i)
             if (lowerToIndex.find(requiredSyntheticControls[i]) == lowerToIndex.end())
                 return E_INVALIDARG;
+        if (_formatKind == EFormatKind::Shaders)
+        {
+            bool hasConstants = false;
+            bool hasMatrices = false;
+            for (size_t i = 0; i < files.size(); ++i)
+            {
+                const std::string lower = ToLowerAscii(files[i].Path);
+                if (lower == "constants" || StartsWithNoCaseAscii(files[i].Path, "CONSTANTS\\"))
+                    hasConstants = true;
+                if (lower == "matrices" || StartsWithNoCaseAscii(files[i].Path, "MATRICES\\"))
+                    hasMatrices = true;
+            }
+            if (hadShaderConstantsSection && !hasConstants)
+            {
+                CUpdateEntry entry;
+                entry.IsDir = true;
+                entry.Path = "CONSTANTS";
+                lowerToIndex["constants"] = files.size();
+                files.push_back(entry);
+            }
+            if (hadShaderMatricesSection && !hasMatrices)
+            {
+                CUpdateEntry entry;
+                entry.IsDir = true;
+                entry.Path = "MATRICES";
+                lowerToIndex["matrices"] = files.size();
+                files.push_back(entry);
+            }
+        }
     }
     if (files.empty())
         return E_INVALIDARG;
