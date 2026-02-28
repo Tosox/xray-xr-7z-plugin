@@ -2057,6 +2057,13 @@ static bool BuildShadersFromBin(const std::vector<CUpdateEntry> &files, std::vec
     return true;
 }
 
+static UInt32 SwapLanimLegacyColor(UInt32 color)
+{
+    return (color & 0xFF00FF00U)
+        | ((color & 0x00FF0000U) >> 16)
+        | ((color & 0x000000FFU) << 16);
+}
+
 static bool ParseLanims(const std::vector<Byte> &file,
     const std::vector<CChunk> &top,
     bool binMode,
@@ -2064,10 +2071,16 @@ static bool ParseLanims(const std::vector<Byte> &file,
 {
     const CChunk *versionChunk = FindChunkById(top, 0);
     const CChunk *itemsChunk = FindChunkById(top, 1);
-    if (!versionChunk || !itemsChunk || versionChunk->Size < 2)
+    if (!itemsChunk)
         return false;
-    if (ReadLE16(&file[(size_t)versionChunk->DataOffset]) != 1)
-        return false;
+    // Legacy lanims omit the top-level version chunk; xray-monolith treats that as version 0.
+    UInt16 version = 0;
+    if (versionChunk)
+    {
+        if (versionChunk->Size < 2)
+            return false;
+        version = ReadLE16(&file[(size_t)versionChunk->DataOffset]);
+    }
     std::vector<CChunk> animChunks;
     if (!ParseChunks(file, itemsChunk->DataOffset, itemsChunk->Size, animChunks))
         return false;
@@ -2117,7 +2130,9 @@ static bool ParseLanims(const std::vector<Byte> &file,
             if (keysEnd - pos < 8)
                 return false;
             const UInt32 frame = ReadLE32(&file[(size_t)pos]);
-            const UInt32 color = ReadLE32(&file[(size_t)pos + 4]);
+            UInt32 color = ReadLE32(&file[(size_t)pos + 4]);
+            if (version == 0)
+                color = SwapLanimLegacyColor(color);
             pos += 8;
             text += std::to_string(k); text += ":frame = "; text += std::to_string(frame); text += "\n";
             text += std::to_string(k); text += ":color = "; text += std::to_string(color); text += "\n\n";
