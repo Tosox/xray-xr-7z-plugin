@@ -2472,6 +2472,8 @@ static bool TryDescribeSoundEnvironmentLayout(const std::vector<Byte> &data,
     if (data.size() < 4)
         return false;
     version = ReadLE32(data.data());
+    if (version < 3)
+        return false;
     UInt64 pos = 4;
     const UInt64 end = data.size();
     std::string nameA;
@@ -2550,6 +2552,8 @@ static bool BuildSoundEnvironmentEntryFromLtx(const CUpdateEntry &file, std::vec
     value = FindFirstValueNoCase(header, "version");
     // Default to the legacy engine's native layout when the LTX omits a version.
     if (value && !TryParseUInt32Text(*value, version))
+        return false;
+    if (version < 3)
         return false;
     static const struct CFloatKey { const char *Section; const char *Key; } kFloatKeys[12] =
     {
