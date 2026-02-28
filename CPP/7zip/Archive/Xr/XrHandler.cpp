@@ -4292,7 +4292,8 @@ static bool BuildParticlesFromBin(const std::vector<CUpdateEntry> &files, std::v
         std::string canonical;
         if (EndsWithNoCaseAscii(files[i].Path, ".fg"))
         {
-            if (!TryReadParticleBinCanonicalPath(files[i].Path, files[i].Data, canonical))
+            if (!TryReadParticleBinCanonicalPath(files[i].Path, files[i].Data, canonical)
+                || lower != ToLowerAscii(canonical))
                 return false;
             firstgen.push_back(&files[i].Data);
             continue;
@@ -4300,6 +4301,7 @@ static bool BuildParticlesFromBin(const std::vector<CUpdateEntry> &files, std::v
         if (EndsWithNoCaseAscii(files[i].Path, ".pe"))
         {
             if (!TryReadParticleBinCanonicalPath(files[i].Path, files[i].Data, canonical)
+                || lower != ToLowerAscii(canonical)
                 || !TryValidateParticleEffectEntry(files[i].Data))
                 return false;
             effects.push_back(&files[i].Data);
@@ -4308,6 +4310,7 @@ static bool BuildParticlesFromBin(const std::vector<CUpdateEntry> &files, std::v
         if (EndsWithNoCaseAscii(files[i].Path, ".pg"))
         {
             if (!TryReadParticleBinCanonicalPath(files[i].Path, files[i].Data, canonical)
+                || lower != ToLowerAscii(canonical)
                 || !TryValidateParticleGroupEntry(files[i].Data))
                 return false;
             groups.push_back(&files[i].Data);
@@ -4349,7 +4352,32 @@ static bool BuildParticlesFromBin(const std::vector<CUpdateEntry> &files, std::v
     return true;
 }
 
-static bool BuildParticleGroupEntryFromLtx(const CUpdateEntry &file, std::vector<Byte> &out)
+static bool TryDeriveParticleGroupNameFromLtxPath(const std::string &pathA,
+    const CLtxDocument &doc,
+    std::string &name)
+{
+    name = GetPathWithoutExtAscii(pathA);
+    if (EndsWithNoCaseAscii(name, "_group"))
+    {
+        name.erase(name.size() - 6);
+    }
+    else
+    {
+        std::string docName;
+        // Keep the synthetic _group suffix stable when users rename extracted group files.
+        if (TryGetValueNoCase(doc, "general", "name", docName) && !docName.empty())
+        {
+            NormalizePathA(docName);
+            const std::string marker = docName + "_group";
+            if (StartsWithNoCaseAscii(name, marker.c_str()))
+                name = docName + name.substr(marker.size());
+        }
+    }
+    NormalizePathA(name);
+    return !name.empty();
+}
+
+static bool BuildParticleGroupEntryFromLtx(const CUpdateEntry &file, std::string &binPath, std::vector<Byte> &out)
 {
     CLtxDocument doc;
     if (!ParseLtxDocument(file.Data, doc))
@@ -4361,9 +4389,10 @@ static bool BuildParticleGroupEntryFromLtx(const CUpdateEntry &file, std::vector
     UInt32 serviceFlags = 0;
     if (TryGetValueNoCase(doc, "general", "service_flags", value) && !TryParseUInt32Text(value, serviceFlags))
         return false;
-    std::string name = GetPathWithoutExtAscii(file.Path);
-    if (EndsWithNoCaseAscii(name, "_group"))
-        name.erase(name.size() - 6);
+    std::string name;
+    if (!TryDeriveParticleGroupNameFromLtxPath(file.Path, doc, name))
+        return false;
+    binPath = name + ".pg";
     UInt32 flags = 0;
     if (TryGetValueNoCase(doc, "general", "flags", value) && !TryParseUInt32Text(value, flags))
         return false;
@@ -4480,11 +4509,7 @@ static bool BuildParticlesFromLtx(const std::vector<CUpdateEntry> &files, std::v
         if (EndsWithNoCaseAscii(files[i].Path, ".ltx"))
         {
             CUpdateEntry entry;
-            std::string stem = GetPathWithoutExtAscii(files[i].Path);
-            if (EndsWithNoCaseAscii(stem, "_group"))
-                stem.erase(stem.size() - 6);
-            entry.Path = stem + ".pg";
-            if (!BuildParticleGroupEntryFromLtx(files[i], entry.Data))
+            if (!BuildParticleGroupEntryFromLtx(files[i], entry.Path, entry.Data))
                 return false;
             binFiles.push_back(entry);
         }
