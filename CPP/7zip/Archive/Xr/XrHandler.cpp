@@ -3195,6 +3195,8 @@ static bool BuildGameMtlFromBin(const std::vector<CUpdateEntry> &files, std::vec
         }
         if (lower == "autoinc.bin")
         {
+            if (files[i].Data.size() != 8)
+                return false;
             autoinc = files[i].Data;
             hasAutoinc = true;
             continue;
@@ -3875,6 +3877,115 @@ static bool ParseParticles(const std::vector<Byte> &file,
     return true;
 }
 
+// Keep raw particle payloads close to what the engine actually expects to read
+static bool TryValidateParticleEffectEntry(const std::vector<Byte> &data)
+{
+    std::vector<CChunk> sub;
+    if (!ParseChunks(data, 0, data.size(), sub))
+        return false;
+    const CChunk *versionChunk = FindChunkById(sub, 1);
+    const CChunk *nameChunk = FindChunkById(sub, 2);
+    const CChunk *effectDataChunk = FindChunkById(sub, 3);
+    const CChunk *actionListChunk = FindChunkById(sub, 4);
+    if (!versionChunk || !nameChunk || !effectDataChunk || !actionListChunk)
+        return false;
+    if (versionChunk->Size != 2 || ReadLE16(&data[(size_t)versionChunk->DataOffset]) != 1)
+        return false;
+    std::string nameA;
+    if (!ParseSingleCStringChunk(data, *nameChunk, nameA))
+        return false;
+    if (effectDataChunk->Size != 4 || actionListChunk->Size == 0)
+        return false;
+
+    UInt32 flags = 0;
+    const CChunk *flagsChunk = FindChunkById(sub, 5);
+    if (flagsChunk && flagsChunk->Size != 0)
+    {
+        if (flagsChunk->Size != 4)
+            return false;
+        flags = ReadLE32(&data[(size_t)flagsChunk->DataOffset]);
+    }
+
+    const CChunk *spriteChunk = FindChunkById(sub, 7);
+    if (spriteChunk && spriteChunk->Size != 0)
+    {
+        UInt64 pos = spriteChunk->DataOffset;
+        const UInt64 end = spriteChunk->DataOffset + spriteChunk->Size;
+        std::string shaderName;
+        std::string textureName;
+        if (!ReadCStringAdv(data, pos, end, shaderName)
+            || !ReadCStringAdv(data, pos, end, textureName)
+            || pos != end)
+            return false;
+    }
+    if ((flags & (1U << 0)) != 0 && (!spriteChunk || spriteChunk->Size == 0))
+        return false;
+
+    const CChunk *frameChunk = FindChunkById(sub, 6);
+    if (frameChunk && frameChunk->Size != 0 && frameChunk->Size != 28)
+        return false;
+    if ((flags & (1U << 10)) != 0 && (!frameChunk || frameChunk->Size != 28))
+        return false;
+
+    const CChunk *timeLimitChunk = FindChunkById(sub, 8);
+    if (timeLimitChunk && timeLimitChunk->Size != 0 && timeLimitChunk->Size != 4)
+        return false;
+    if ((flags & (1U << 14)) != 0 && (!timeLimitChunk || timeLimitChunk->Size != 4))
+        return false;
+
+    const CChunk *collisionChunk = FindChunkById(sub, 0x21);
+    if (collisionChunk && collisionChunk->Size != 0 && collisionChunk->Size != 12)
+        return false;
+    if ((flags & (1U << 16)) != 0 && (!collisionChunk || collisionChunk->Size != 12))
+        return false;
+
+    const CChunk *velocityScaleChunk = FindChunkById(sub, 0x22);
+    if (velocityScaleChunk && velocityScaleChunk->Size != 0 && velocityScaleChunk->Size != 12)
+        return false;
+    if ((flags & (1U << 18)) != 0 && (!velocityScaleChunk || velocityScaleChunk->Size != 12))
+        return false;
+
+    const CChunk *alignToPathChunk = FindChunkById(sub, 0x25);
+    if (alignToPathChunk && alignToPathChunk->Size != 0 && alignToPathChunk->Size != 12)
+        return false;
+
+    return true;
+}
+
+static bool TryValidateParticleGroupEntry(const std::vector<Byte> &data)
+{
+    std::vector<CChunk> sub;
+    if (!ParseChunks(data, 0, data.size(), sub))
+        return false;
+    const CChunk *versionChunk = FindChunkById(sub, 1);
+    const CChunk *nameChunk = FindChunkById(sub, 2);
+    if (!versionChunk || !nameChunk)
+        return false;
+    if (versionChunk->Size != 2 || ReadLE16(&data[(size_t)versionChunk->DataOffset]) != 3)
+        return false;
+    std::string nameA;
+    if (!ParseSingleCStringChunk(data, *nameChunk, nameA))
+        return false;
+
+    const CChunk *flagsChunk = FindChunkById(sub, 3);
+    if (flagsChunk && flagsChunk->Size != 0 && flagsChunk->Size != 4)
+        return false;
+
+    const CChunk *timeLimitChunk = FindChunkById(sub, 5);
+    if (timeLimitChunk && timeLimitChunk->Size != 0 && timeLimitChunk->Size != 4)
+        return false;
+
+    const CChunk *effectsChunk = FindChunkById(sub, 4);
+    if (effectsChunk && effectsChunk->Size != 0)
+    {
+        std::vector<CParticleGroupEffect> effects;
+        if (!ParseParticleGroupEffectsChunk(data, *effectsChunk, false, effects))
+            return false;
+    }
+
+    return true;
+}
+
 static bool TryReadParticleBinCanonicalPath(const std::string &pathA,
     const std::vector<Byte> &data,
     std::string &canonicalPath)
@@ -3965,18 +4076,27 @@ static bool BuildParticlesFromBin(const std::vector<CUpdateEntry> &files, std::v
             }
             continue;
         }
+        std::string canonical;
         if (EndsWithNoCaseAscii(files[i].Path, ".fg"))
         {
+            if (!TryReadParticleBinCanonicalPath(files[i].Path, files[i].Data, canonical))
+                return false;
             firstgen.push_back(&files[i].Data);
             continue;
         }
         if (EndsWithNoCaseAscii(files[i].Path, ".pe"))
         {
+            if (!TryReadParticleBinCanonicalPath(files[i].Path, files[i].Data, canonical)
+                || !TryValidateParticleEffectEntry(files[i].Data))
+                return false;
             effects.push_back(&files[i].Data);
             continue;
         }
         if (EndsWithNoCaseAscii(files[i].Path, ".pg"))
         {
+            if (!TryReadParticleBinCanonicalPath(files[i].Path, files[i].Data, canonical)
+                || !TryValidateParticleGroupEntry(files[i].Data))
+                return false;
             groups.push_back(&files[i].Data);
             continue;
         }
