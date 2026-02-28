@@ -2331,7 +2331,7 @@ static bool ParseSoundEnvironment(const std::vector<Byte> &file,
             AddRawItem(items, file, path, top[i].DataOffset, top[i].Size);
             continue;
         }
-        if (end - pos < 12ULL * 4ULL)
+        if (end - pos < 12ULL * 4ULL + 4ULL)
             return false;
         float vals[12];
         for (unsigned f = 0; f < 12; ++f)
@@ -2339,15 +2339,29 @@ static bool ParseSoundEnvironment(const std::vector<Byte> &file,
             vals[f] = ReadLEFloat(&file[(size_t)pos]);
             pos += 4;
         }
-        bool hasPreset = false;
-        UInt32 preset = 0;
-        if (version > 3)
+        // The engine always stores the Environment preset after the 12 common floats.
+        const UInt32 preset = ReadLE32(&file[(size_t)pos]);
+        pos += 4;
+        bool hasExtended = false;
+        float extVals[12] = {};
+        UInt32 decayHfLimit = 0;
+        if (version == 5)
         {
-            if (end - pos < 4)
+            if (end - pos < 52)
                 return false;
-            hasPreset = true;
-            preset = ReadLE32(&file[(size_t)pos]);
+            for (unsigned f = 0; f < 3; ++f)
+            {
+                extVals[f] = ReadLEFloat(&file[(size_t)pos]);
+                pos += 4;
+            }
+            decayHfLimit = ReadLE32(&file[(size_t)pos]);
             pos += 4;
+            for (unsigned f = 3; f < 12; ++f)
+            {
+                extVals[f] = ReadLEFloat(&file[(size_t)pos]);
+                pos += 4;
+            }
+            hasExtended = true;
         }
         if (pos != end)
             return false;
@@ -2358,10 +2372,7 @@ static bool ParseSoundEnvironment(const std::vector<Byte> &file,
         text += "[environment]\n";
         text += "size = "; text += FormatFloatPrec(vals[9], 5); text += "\n";
         text += "diffusion = "; text += FormatFloatPrec(vals[10], 5); text += "\n";
-        if (hasPreset)
-        {
-            text += "preset_id = "; text += std::to_string(preset); text += "\n";
-        }
+        text += "preset_id = "; text += std::to_string(preset); text += "\n";
         text += "\n";
         text += "[room]\n";
         text += "room = "; text += FormatFloatPrec(vals[0], 5); text += "\n";
@@ -2378,6 +2389,23 @@ static bool ParseSoundEnvironment(const std::vector<Byte> &file,
         text += "[reverb]\n";
         text += "reverb = "; text += FormatFloatPrec(vals[7], 5); text += "\n";
         text += "reverb_delay = "; text += FormatFloatPrec(vals[8], 5); text += "\n";
+        if (hasExtended)
+        {
+            text += "\n[extended]\n";
+            text += "room_lf = "; text += FormatFloatPrec(extVals[0], 5); text += "\n";
+            text += "reflections_pan_x = "; text += FormatFloatPrec(extVals[1], 5); text += "\n";
+            text += "reverb_pan_x = "; text += FormatFloatPrec(extVals[2], 5); text += "\n";
+            text += "decay_hf_limit = "; text += std::to_string(decayHfLimit); text += "\n";
+            text += "echo_time = "; text += FormatFloatPrec(extVals[3], 5); text += "\n";
+            text += "echo_depth = "; text += FormatFloatPrec(extVals[4], 5); text += "\n";
+            text += "reverb_delay_ex = "; text += FormatFloatPrec(extVals[5], 5); text += "\n";
+            text += "decay_lf_ratio = "; text += FormatFloatPrec(extVals[6], 5); text += "\n";
+            text += "modulation_time = "; text += FormatFloatPrec(extVals[7], 5); text += "\n";
+            text += "modulation_depth = "; text += FormatFloatPrec(extVals[8], 5); text += "\n";
+            text += "hf_reference = "; text += FormatFloatPrec(extVals[9], 5); text += "\n";
+            text += "lf_reference = "; text += FormatFloatPrec(extVals[10], 5); text += "\n";
+            text += "density = "; text += FormatFloatPrec(extVals[11], 5); text += "\n";
+        }
         UString outPath = PathFromAnsi(nameA, L"env");
         if (outPath.IsEmpty())
             outPath = MakeIndexedName(L"env_", i);
@@ -2406,14 +2434,16 @@ static bool TryValidateSoundEnvironmentEntry(const std::vector<Byte> &data)
     UInt64 pos = 4;
     const UInt64 end = data.size();
     std::string nameA;
-    if (!ReadCStringAdv(data, pos, end, nameA) || end - pos < 12ULL * 4ULL)
+    if (!ReadCStringAdv(data, pos, end, nameA) || end - pos < 12ULL * 4ULL + 4ULL)
         return false;
     pos += 12ULL * 4ULL;
-    if (version > 3)
+    pos += 4;
+    // IX-Ray extends version 5 with an additional fixed-size tail.
+    if (version == 5)
     {
-        if (end - pos < 4)
+        if (end - pos < 52)
             return false;
-        pos += 4;
+        pos += 52;
     }
     return pos == end;
 }
@@ -2476,26 +2506,59 @@ static bool BuildSoundEnvironmentEntryFromLtx(const CUpdateEntry &file, std::vec
         if (!TryGetValueNoCase(doc, kFloatKeys[i].Section, kFloatKeys[i].Key, num) || !TryParseFloatText(num, vals[i]))
             return false;
     }
-    bool hasPreset = false;
     UInt32 preset = 0;
-    if (version > 3)
+    const CLtxSection *env = FindSectionNoCase(doc, "environment");
+    value = FindFirstValueNoCase(env, "preset_id");
+    if (value && !TryParseUInt32Text(*value, preset))
+        return false;
+    bool hasExtended = false;
+    float extVals[12] = {};
+    UInt32 decayHfLimit = 0;
+    if (version == 5)
     {
-        const CLtxSection *env = FindSectionNoCase(doc, "environment");
-        value = FindFirstValueNoCase(env, "preset_id");
-        if (value)
-        {
-            if (!TryParseUInt32Text(*value, preset))
-                return false;
-            hasPreset = true;
-        }
+        std::string num;
+        if (!TryGetValueNoCase(doc, "extended", "room_lf", num) || !TryParseFloatText(num, extVals[0]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "reflections_pan_x", num) || !TryParseFloatText(num, extVals[1]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "reverb_pan_x", num) || !TryParseFloatText(num, extVals[2]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "decay_hf_limit", num) || !TryParseUInt32Text(num, decayHfLimit))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "echo_time", num) || !TryParseFloatText(num, extVals[3]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "echo_depth", num) || !TryParseFloatText(num, extVals[4]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "reverb_delay_ex", num) || !TryParseFloatText(num, extVals[5]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "decay_lf_ratio", num) || !TryParseFloatText(num, extVals[6]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "modulation_time", num) || !TryParseFloatText(num, extVals[7]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "modulation_depth", num) || !TryParseFloatText(num, extVals[8]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "hf_reference", num) || !TryParseFloatText(num, extVals[9]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "lf_reference", num) || !TryParseFloatText(num, extVals[10]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "density", num) || !TryParseFloatText(num, extVals[11]))
+            return false;
+        hasExtended = true;
     }
     out.clear();
     WriteLE32(out, version);
     AppendCString(out, name);
     for (unsigned i = 0; i < 12; ++i)
         WriteLEFloat(out, vals[i]);
-    if (version > 3)
-        WriteLE32(out, hasPreset ? preset : 0);
+    WriteLE32(out, preset);
+    if (hasExtended)
+    {
+        for (unsigned i = 0; i < 3; ++i)
+            WriteLEFloat(out, extVals[i]);
+        WriteLE32(out, decayHfLimit);
+        for (unsigned i = 3; i < 12; ++i)
+            WriteLEFloat(out, extVals[i]);
+    }
     return true;
 }
 
