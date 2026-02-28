@@ -2331,7 +2331,7 @@ static bool ParseSoundEnvironment(const std::vector<Byte> &file,
             AddRawItem(items, file, path, top[i].DataOffset, top[i].Size);
             continue;
         }
-        if (end - pos < 12ULL * 4ULL + 4ULL)
+        if (end - pos < 12ULL * 4ULL)
             return false;
         float vals[12];
         for (unsigned f = 0; f < 12; ++f)
@@ -2339,12 +2339,34 @@ static bool ParseSoundEnvironment(const std::vector<Byte> &file,
             vals[f] = ReadLEFloat(&file[(size_t)pos]);
             pos += 4;
         }
-        // The engine always stores the Environment preset after the 12 common floats.
-        const UInt32 preset = ReadLE32(&file[(size_t)pos]);
-        pos += 4;
+        UInt32 preset = 0;
+        bool hasPreset = false;
         bool hasExtended = false;
         float extVals[12] = {};
         UInt32 decayHfLimit = 0;
+        if (version == 3)
+        {
+            // Older engines store only the 12 common floats in v3; earlier plugin builds
+            // also wrote a trailing preset field. Accept both layouts.
+            if (end - pos == 4)
+            {
+                preset = ReadLE32(&file[(size_t)pos]);
+                pos += 4;
+                hasPreset = true;
+            }
+            else if (pos != end)
+            {
+                return false;
+            }
+        }
+        else
+        {
+            if (end - pos < 4)
+                return false;
+            preset = ReadLE32(&file[(size_t)pos]);
+            pos += 4;
+            hasPreset = true;
+        }
         if (version == 5)
         {
             if (end - pos < 52)
@@ -2372,7 +2394,10 @@ static bool ParseSoundEnvironment(const std::vector<Byte> &file,
         text += "[environment]\n";
         text += "size = "; text += FormatFloatPrec(vals[9], 5); text += "\n";
         text += "diffusion = "; text += FormatFloatPrec(vals[10], 5); text += "\n";
-        text += "preset_id = "; text += std::to_string(preset); text += "\n";
+        if (hasPreset)
+        {
+            text += "preset_id = "; text += std::to_string(preset); text += "\n";
+        }
         text += "\n";
         text += "[room]\n";
         text += "room = "; text += FormatFloatPrec(vals[0], 5); text += "\n";
@@ -2426,26 +2451,57 @@ static bool TryReadSoundEnvironmentEntryName(const std::vector<Byte> &data, std:
     return ReadCStringAdv(data, pos, end, name) && !name.empty();
 }
 
-static bool TryValidateSoundEnvironmentEntry(const std::vector<Byte> &data)
+static bool TryDescribeSoundEnvironmentLayout(const std::vector<Byte> &data,
+    UInt32 &version,
+    bool &hasPreset,
+    bool &hasExtended)
 {
+    version = 0;
+    hasPreset = false;
+    hasExtended = false;
     if (data.size() < 4)
         return false;
-    const UInt32 version = ReadLE32(data.data());
+    version = ReadLE32(data.data());
     UInt64 pos = 4;
     const UInt64 end = data.size();
     std::string nameA;
-    if (!ReadCStringAdv(data, pos, end, nameA) || end - pos < 12ULL * 4ULL + 4ULL)
+    if (!ReadCStringAdv(data, pos, end, nameA) || end - pos < 12ULL * 4ULL)
         return false;
     pos += 12ULL * 4ULL;
+    if (version == 3)
+    {
+        if (end - pos == 4)
+        {
+            hasPreset = true;
+            pos += 4;
+        }
+        else if (pos != end)
+        {
+            return false;
+        }
+        return pos == end;
+    }
+    if (end - pos < 4)
+        return false;
+    hasPreset = true;
     pos += 4;
     // IX-Ray extends version 5 with an additional fixed-size tail.
     if (version == 5)
     {
         if (end - pos < 52)
             return false;
+        hasExtended = true;
         pos += 52;
     }
     return pos == end;
+}
+
+static bool TryValidateSoundEnvironmentEntry(const std::vector<Byte> &data)
+{
+    UInt32 version = 0;
+    bool hasPreset = false;
+    bool hasExtended = false;
+    return TryDescribeSoundEnvironmentLayout(data, version, hasPreset, hasExtended);
 }
 
 static bool BuildSoundEnvironmentFromBin(const std::vector<CUpdateEntry> &files, std::vector<Byte> &out)
@@ -2508,10 +2564,15 @@ static bool BuildSoundEnvironmentEntryFromLtx(const CUpdateEntry &file, std::vec
             return false;
     }
     UInt32 preset = 0;
+    bool hasPresetKey = false;
     const CLtxSection *env = FindSectionNoCase(doc, "environment");
     value = FindFirstValueNoCase(env, "preset_id");
-    if (value && !TryParseUInt32Text(*value, preset))
-        return false;
+    if (value)
+    {
+        if (!TryParseUInt32Text(*value, preset))
+            return false;
+        hasPresetKey = true;
+    }
     bool hasExtended = false;
     float extVals[12] = {};
     UInt32 decayHfLimit = 0;
@@ -2546,12 +2607,14 @@ static bool BuildSoundEnvironmentEntryFromLtx(const CUpdateEntry &file, std::vec
             return false;
         hasExtended = true;
     }
+    const bool writePreset = (version != 3) || hasPresetKey;
     out.clear();
     WriteLE32(out, version);
     AppendCString(out, name);
     for (unsigned i = 0; i < 12; ++i)
         WriteLEFloat(out, vals[i]);
-    WriteLE32(out, preset);
+    if (writePreset)
+        WriteLE32(out, preset);
     if (hasExtended)
     {
         for (unsigned i = 0; i < 3; ++i)
