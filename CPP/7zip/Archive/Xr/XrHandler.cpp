@@ -362,6 +362,14 @@ static void AddTextItem(CObjectVector<CItem> &items,
     items.Add(item);
 }
 
+static void AddDirItem(CObjectVector<CItem> &items, const UString &path)
+{
+    CItem item;
+    item.Path = path;
+    item.IsDir = true;
+    items.Add(item);
+}
+
 static void CopyByteRange(const std::vector<Byte> &file, UInt64 offset, size_t size, std::vector<Byte> &out)
 {
     out.resize(size);
@@ -452,6 +460,7 @@ static bool ParseNamesChunk(const std::vector<Byte> &file, const CChunk &chunk, 
 
 struct CUpdateEntry
 {
+    bool IsDir = false;
     std::string Path;
     std::vector<Byte> Data;
     std::vector<Byte> TemplateBytes;
@@ -1217,10 +1226,10 @@ static bool ParseShaders(const std::vector<Byte> &file,
     const CChunk *matrices = FindChunkById(top, 1);
     const CChunk *blenders = FindChunkById(top, 2);
     const CChunk *namesChunk = FindChunkById(top, 3);
-    if (!blenders || !namesChunk)
+    if (!blenders)
         return false;
     std::vector<UString> names;
-    if (!ParseNamesChunk(file, *namesChunk, names))
+    if (namesChunk && !ParseNamesChunk(file, *namesChunk, names))
         return false;
     std::vector<CChunk> blenderChunks;
     if (!ParseChunks(file, blenders->DataOffset, blenders->Size, blenderChunks))
@@ -1233,8 +1242,14 @@ static bool ParseShaders(const std::vector<Byte> &file,
             AddRawItem(items, file, L"MATRICES.bin", matrices->DataOffset, matrices->Size);
         for (size_t i = 0; i < blenderChunks.size(); ++i)
         {
-            UString name = (i < names.size()) ? names[i] : MakeIndexedName(L"unnamed_", i);
+            UString name;
+            if (i < names.size())
+                name = names[i];
+            else
+                name = PathFromAnsi(ReadFixedCString(file, blenderChunks[i].DataOffset + 8, 128), L"unnamed");
             NormalizePath(name);
+            if (name.IsEmpty())
+                name = MakeIndexedName(L"unnamed_", i);
             UString path = L"BLENDERS\\";
             path += name;
             path += L".bin";
@@ -1242,14 +1257,32 @@ static bool ParseShaders(const std::vector<Byte> &file,
         }
         return true;
     }
-    if (constants && !ParseShaderConstantsLtx(file, *constants, items))
-        return false;
-    if (matrices && !ParseShaderMatricesLtx(file, *matrices, items))
-        return false;
+    if (constants)
+    {
+        const size_t before = items.Size();
+        if (!ParseShaderConstantsLtx(file, *constants, items))
+            return false;
+        if (items.Size() == before)
+            AddDirItem(items, L"CONSTANTS");
+    }
+    if (matrices)
+    {
+        const size_t before = items.Size();
+        if (!ParseShaderMatricesLtx(file, *matrices, items))
+            return false;
+        if (items.Size() == before)
+            AddDirItem(items, L"MATRICES");
+    }
     for (size_t i = 0; i < blenderChunks.size(); ++i)
     {
-        UString name = (i < names.size()) ? names[i] : MakeIndexedName(L"unnamed_", i);
+        UString name;
+        if (i < names.size())
+            name = names[i];
+        else
+            name = PathFromAnsi(ReadFixedCString(file, blenderChunks[i].DataOffset + 8, 128), L"unnamed");
         NormalizePath(name);
+        if (name.IsEmpty())
+            name = MakeIndexedName(L"unnamed_", i);
         std::string text;
         if (!ParseBlenderLtxText(file, blenderChunks[i], text))
         {
@@ -1269,6 +1302,8 @@ static bool ParseShaders(const std::vector<Byte> &file,
         path += L".ltx";
         AddTextItemFromByteRange(items, path, text, file, blenderChunks[i].DataOffset, blenderChunks[i].Size);
     }
+    if (blenderChunks.empty())
+        AddDirItem(items, L"BLENDERS");
     return true;
 }
 
@@ -1710,7 +1745,9 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
         }
     }
     std::string cls = "UNKNOWN";
-    std::string blenderName = GetPathStemAscii(file.Path);
+    std::string blenderName = GetRelativePathWithoutExtAscii(file.Path, "BLENDERS\\");
+    if (blenderName.empty())
+        blenderName = GetPathStemAscii(file.Path);
     std::string computer;
     UInt32 ctime = 0;
     UInt16 version = 0;
@@ -1724,9 +1761,6 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
             const std::string *value = FindFirstValueNoCase(common, "cls");
             if (value)
                 cls = *value;
-            value = FindFirstValueNoCase(common, "name");
-            if (value)
-                blenderName = *value;
             value = FindFirstValueNoCase(common, "computer");
             if (value)
                 computer = *value;
@@ -1737,7 +1771,12 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
             if (value && !TryParseUInt16Text(*value, version))
                 return false;
         }
+        // The archive path is the authoritative blender identity so archive renames persist.
+        blenderName = GetRelativePathWithoutExtAscii(file.Path, "BLENDERS\\");
+        if (blenderName.empty())
+            blenderName = GetPathStemAscii(file.Path);
         EBlenderTextSection section = EBlenderTextSection::Properties;
+        unsigned baseTextureValueCount = 0;
         size_t classPos = 0;
         size_t setPos = 0;
         for (size_t i = 0; i < props.size(); ++i)
@@ -1748,10 +1787,12 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
                 if (EqualsNoCaseAscii(prop.Name, "General"))
                 {
                     section = EBlenderTextSection::General;
+                    baseTextureValueCount = 0;
                 }
                 else if (EqualsNoCaseAscii(prop.Name, "Base Texture"))
                 {
                     section = EBlenderTextSection::BaseTexture;
+                    baseTextureValueCount = 0;
                 }
                 else
                 {
@@ -1762,9 +1803,24 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
                 }
                 continue;
             }
-            const CLtxSection *source = (section == EBlenderTextSection::General) ? general
-                : (section == EBlenderTextSection::BaseTexture) ? baseTexture
-                : properties;
+            const CLtxSection *source = properties;
+            if (section == EBlenderTextSection::General)
+            {
+                source = general;
+            }
+            else if (section == EBlenderTextSection::BaseTexture)
+            {
+                // Only the first two values after the Base Texture marker belong to that section.
+                if (baseTextureValueCount < 2)
+                {
+                    source = baseTexture;
+                    ++baseTextureValueCount;
+                }
+                else
+                {
+                    section = EBlenderTextSection::Properties;
+                }
+            }
             const std::string *value = FindFirstValueNoCase(source, prop.Name.c_str());
             if (value && !ApplyBlenderValue(*value, prop.Type, prop))
                 return false;
@@ -1792,9 +1848,6 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
         const std::string *value = FindFirstValueNoCase(common, "cls");
         if (value)
             cls = *value;
-        value = FindFirstValueNoCase(common, "name");
-        if (value)
-            blenderName = *value;
         value = FindFirstValueNoCase(common, "computer");
         if (value)
             computer = *value;
@@ -1864,6 +1917,8 @@ static bool BuildBlenderEntryFromLtx(const CUpdateEntry &file, std::vector<Byte>
 
 static bool BuildShadersFromLtx(const std::vector<CUpdateEntry> &files, std::vector<Byte> &out)
 {
+    bool keepEmptyConstants = false;
+    bool keepEmptyMatrices = false;
     std::vector<CUpdateEntry> binFiles;
     struct CNamedData
     {
@@ -1875,6 +1930,14 @@ static bool BuildShadersFromLtx(const std::vector<CUpdateEntry> &files, std::vec
     for (size_t i = 0; i < files.size(); ++i)
     {
         const std::string lower = ToLowerAscii(files[i].Path);
+        if (files[i].IsDir)
+        {
+            if (lower == "constants")
+                keepEmptyConstants = true;
+            else if (lower == "matrices")
+                keepEmptyMatrices = true;
+            continue;
+        }
         if (lower == "constants.bin" || lower == "matrices.bin"
             || (StartsWithNoCaseAscii(files[i].Path, "BLENDERS\\") && EndsWithNoCaseAscii(files[i].Path, ".bin")))
         {
@@ -1921,6 +1984,12 @@ static bool BuildShadersFromLtx(const std::vector<CUpdateEntry> &files, std::vec
             entry.Data.insert(entry.Data.end(), constantEntries[i].Data.begin(), constantEntries[i].Data.end());
         binFiles.push_back(entry);
     }
+    else if (keepEmptyConstants)
+    {
+        CUpdateEntry entry;
+        entry.Path = "CONSTANTS.bin";
+        binFiles.push_back(entry);
+    }
     if (!matrixEntries.empty())
     {
         std::stable_sort(matrixEntries.begin(), matrixEntries.end(),
@@ -1929,6 +1998,12 @@ static bool BuildShadersFromLtx(const std::vector<CUpdateEntry> &files, std::vec
         entry.Path = "MATRICES.bin";
         for (size_t i = 0; i < matrixEntries.size(); ++i)
             entry.Data.insert(entry.Data.end(), matrixEntries[i].Data.begin(), matrixEntries[i].Data.end());
+        binFiles.push_back(entry);
+    }
+    else if (keepEmptyMatrices)
+    {
+        CUpdateEntry entry;
+        entry.Path = "MATRICES.bin";
         binFiles.push_back(entry);
     }
     return BuildShadersFromBin(binFiles, out);
@@ -1971,8 +2046,6 @@ static bool BuildShadersFromBin(const std::vector<CUpdateEntry> &files, std::vec
             blenders.push_back(b);
         }
     }
-    if (blenders.empty())
-        return false;
     std::vector<Byte> blenderChunk;
     std::vector<Byte> namesChunk;
     WriteLE32(namesChunk, (UInt32)blenders.size());
@@ -1994,6 +2067,13 @@ static bool BuildShadersFromBin(const std::vector<CUpdateEntry> &files, std::vec
     return true;
 }
 
+static UInt32 SwapLanimLegacyColor(UInt32 color)
+{
+    return (color & 0xFF00FF00U)
+        | ((color & 0x00FF0000U) >> 16)
+        | ((color & 0x000000FFU) << 16);
+}
+
 static bool ParseLanims(const std::vector<Byte> &file,
     const std::vector<CChunk> &top,
     bool binMode,
@@ -2001,10 +2081,16 @@ static bool ParseLanims(const std::vector<Byte> &file,
 {
     const CChunk *versionChunk = FindChunkById(top, 0);
     const CChunk *itemsChunk = FindChunkById(top, 1);
-    if (!versionChunk || !itemsChunk || versionChunk->Size < 2)
+    if (!itemsChunk)
         return false;
-    if (ReadLE16(&file[(size_t)versionChunk->DataOffset]) != 1)
-        return false;
+    // Legacy lanims omit the top-level version chunk; xray-monolith treats that as version 0.
+    UInt16 version = 0;
+    if (versionChunk)
+    {
+        if (versionChunk->Size < 2)
+            return false;
+        version = ReadLE16(&file[(size_t)versionChunk->DataOffset]);
+    }
     std::vector<CChunk> animChunks;
     if (!ParseChunks(file, itemsChunk->DataOffset, itemsChunk->Size, animChunks))
         return false;
@@ -2054,7 +2140,9 @@ static bool ParseLanims(const std::vector<Byte> &file,
             if (keysEnd - pos < 8)
                 return false;
             const UInt32 frame = ReadLE32(&file[(size_t)pos]);
-            const UInt32 color = ReadLE32(&file[(size_t)pos + 4]);
+            UInt32 color = ReadLE32(&file[(size_t)pos + 4]);
+            if (version == 0)
+                color = SwapLanimLegacyColor(color);
             pos += 8;
             text += std::to_string(k); text += ":frame = "; text += std::to_string(frame); text += "\n";
             text += std::to_string(k); text += ":color = "; text += std::to_string(color); text += "\n\n";
@@ -2067,6 +2155,35 @@ static bool ParseLanims(const std::vector<Byte> &file,
         AddTextItemFromByteRange(items, outPath, text, file, animChunks[i].DataOffset, animChunks[i].Size);
     }
     return true;
+}
+
+static bool TryValidateLanimEntry(const std::vector<Byte> &data)
+{
+    std::vector<CChunk> sub;
+    if (!ParseChunks(data, 0, data.size(), sub))
+        return false;
+    const CChunk *hdr = FindChunkById(sub, 1);
+    const CChunk *keys = FindChunkById(sub, 2);
+    if (!hdr || !keys)
+        return false;
+    UInt64 pos = hdr->DataOffset;
+    const UInt64 end = hdr->DataOffset + hdr->Size;
+    std::string nameA;
+    if (!ReadCStringAdv(data, pos, end, nameA) || end - pos < 8)
+        return false;
+    pos += 8;
+    if (pos != end)
+        return false;
+    pos = keys->DataOffset;
+    const UInt64 keysEnd = keys->DataOffset + keys->Size;
+    if (keysEnd - pos < 4)
+        return false;
+    const UInt32 count = ReadLE32(&data[(size_t)pos]);
+    pos += 4;
+    if ((UInt64)count * 8ULL > keysEnd - pos)
+        return false;
+    pos += (UInt64)count * 8ULL;
+    return pos == keysEnd;
 }
 
 static bool BuildLanimsFromBin(const std::vector<CUpdateEntry> &files, std::vector<Byte> &out)
@@ -2083,6 +2200,8 @@ static bool BuildLanimsFromBin(const std::vector<CUpdateEntry> &files, std::vect
     {
         if (!StartsWithNoCaseAscii(files[i].Path, "LANIMS\\") || !EndsWithNoCaseAscii(files[i].Path, ".bin"))
             continue;
+        if (!TryValidateLanimEntry(files[i].Data))
+            return false;
         CLanimRec rec;
         rec.Order = INT_MAX;
         rec.Path = ToLowerAscii(files[i].Path);
@@ -2230,15 +2349,51 @@ static bool ParseSoundEnvironment(const std::vector<Byte> &file,
             vals[f] = ReadLEFloat(&file[(size_t)pos]);
             pos += 4;
         }
-        bool hasPreset = false;
         UInt32 preset = 0;
-        if (version > 3)
+        bool hasPreset = false;
+        bool hasExtended = false;
+        float extVals[12] = {};
+        UInt32 decayHfLimit = 0;
+        if (version == 3)
+        {
+            // Older engines store only the 12 common floats in v3; earlier plugin builds
+            // also wrote a trailing preset field. Accept both layouts.
+            if (end - pos == 4)
+            {
+                preset = ReadLE32(&file[(size_t)pos]);
+                pos += 4;
+                hasPreset = true;
+            }
+            else if (pos != end)
+            {
+                return false;
+            }
+        }
+        else
         {
             if (end - pos < 4)
                 return false;
-            hasPreset = true;
             preset = ReadLE32(&file[(size_t)pos]);
             pos += 4;
+            hasPreset = true;
+        }
+        if (version == 5)
+        {
+            if (end - pos < 52)
+                return false;
+            for (unsigned f = 0; f < 3; ++f)
+            {
+                extVals[f] = ReadLEFloat(&file[(size_t)pos]);
+                pos += 4;
+            }
+            decayHfLimit = ReadLE32(&file[(size_t)pos]);
+            pos += 4;
+            for (unsigned f = 3; f < 12; ++f)
+            {
+                extVals[f] = ReadLEFloat(&file[(size_t)pos]);
+                pos += 4;
+            }
+            hasExtended = true;
         }
         if (pos != end)
             return false;
@@ -2269,6 +2424,23 @@ static bool ParseSoundEnvironment(const std::vector<Byte> &file,
         text += "[reverb]\n";
         text += "reverb = "; text += FormatFloatPrec(vals[7], 5); text += "\n";
         text += "reverb_delay = "; text += FormatFloatPrec(vals[8], 5); text += "\n";
+        if (hasExtended)
+        {
+            text += "\n[extended]\n";
+            text += "room_lf = "; text += FormatFloatPrec(extVals[0], 5); text += "\n";
+            text += "reflections_pan_x = "; text += FormatFloatPrec(extVals[1], 5); text += "\n";
+            text += "reverb_pan_x = "; text += FormatFloatPrec(extVals[2], 5); text += "\n";
+            text += "decay_hf_limit = "; text += std::to_string(decayHfLimit); text += "\n";
+            text += "echo_time = "; text += FormatFloatPrec(extVals[3], 5); text += "\n";
+            text += "echo_depth = "; text += FormatFloatPrec(extVals[4], 5); text += "\n";
+            text += "reverb_delay_ex = "; text += FormatFloatPrec(extVals[5], 5); text += "\n";
+            text += "decay_lf_ratio = "; text += FormatFloatPrec(extVals[6], 5); text += "\n";
+            text += "modulation_time = "; text += FormatFloatPrec(extVals[7], 5); text += "\n";
+            text += "modulation_depth = "; text += FormatFloatPrec(extVals[8], 5); text += "\n";
+            text += "hf_reference = "; text += FormatFloatPrec(extVals[9], 5); text += "\n";
+            text += "lf_reference = "; text += FormatFloatPrec(extVals[10], 5); text += "\n";
+            text += "density = "; text += FormatFloatPrec(extVals[11], 5); text += "\n";
+        }
         UString outPath = PathFromAnsi(nameA, L"env");
         if (outPath.IsEmpty())
             outPath = MakeIndexedName(L"env_", i);
@@ -2279,6 +2451,71 @@ static bool ParseSoundEnvironment(const std::vector<Byte> &file,
     return true;
 }
 
+static bool TryReadSoundEnvironmentEntryName(const std::vector<Byte> &data, std::string &name)
+{
+    name.clear();
+    if (data.size() < 4)
+        return false;
+    UInt64 pos = 4;
+    const UInt64 end = data.size();
+    return ReadCStringAdv(data, pos, end, name) && !name.empty();
+}
+
+static bool TryDescribeSoundEnvironmentLayout(const std::vector<Byte> &data,
+    UInt32 &version,
+    bool &hasPreset,
+    bool &hasExtended)
+{
+    version = 0;
+    hasPreset = false;
+    hasExtended = false;
+    if (data.size() < 4)
+        return false;
+    version = ReadLE32(data.data());
+    if (version < 3)
+        return false;
+    UInt64 pos = 4;
+    const UInt64 end = data.size();
+    std::string nameA;
+    if (!ReadCStringAdv(data, pos, end, nameA) || end - pos < 12ULL * 4ULL)
+        return false;
+    pos += 12ULL * 4ULL;
+    if (version == 3)
+    {
+        if (end - pos == 4)
+        {
+            hasPreset = true;
+            pos += 4;
+        }
+        else if (pos != end)
+        {
+            return false;
+        }
+        return pos == end;
+    }
+    if (end - pos < 4)
+        return false;
+    hasPreset = true;
+    pos += 4;
+    // IX-Ray extends version 5 with an additional fixed-size tail.
+    if (version == 5)
+    {
+        if (end - pos < 52)
+            return false;
+        hasExtended = true;
+        pos += 52;
+    }
+    return pos == end;
+}
+
+static bool TryValidateSoundEnvironmentEntry(const std::vector<Byte> &data)
+{
+    UInt32 version = 0;
+    bool hasPreset = false;
+    bool hasExtended = false;
+    return TryDescribeSoundEnvironmentLayout(data, version, hasPreset, hasExtended);
+}
+
 static bool BuildSoundEnvironmentFromBin(const std::vector<CUpdateEntry> &files, std::vector<Byte> &out)
 {
     out.clear();
@@ -2286,7 +2523,11 @@ static bool BuildSoundEnvironmentFromBin(const std::vector<CUpdateEntry> &files,
     for (size_t i = 0; i < files.size(); ++i)
     {
         if (StartsWithNoCaseAscii(files[i].Path, "SENVIRONMENT\\") && EndsWithNoCaseAscii(files[i].Path, ".bin"))
+        {
+            if (!TryValidateSoundEnvironmentEntry(files[i].Data))
+                return false;
             entries.push_back(&files[i].Data);
+        }
     }
     if (entries.empty())
         return false;
@@ -2307,9 +2548,12 @@ static bool BuildSoundEnvironmentEntryFromLtx(const CUpdateEntry &file, std::vec
     const std::string name = GetPathWithoutExtAscii(file.Path);
     const std::string *value = FindFirstValueNoCase(header, "name");
     (void)value;
-    UInt32 version = 0;
+    UInt32 version = 4;
     value = FindFirstValueNoCase(header, "version");
-    if (!value || !TryParseUInt32Text(*value, version))
+    // Default to the legacy engine's native layout when the LTX omits a version.
+    if (value && !TryParseUInt32Text(*value, version))
+        return false;
+    if (version < 3)
         return false;
     static const struct CFloatKey { const char *Section; const char *Key; } kFloatKeys[12] =
     {
@@ -2333,26 +2577,66 @@ static bool BuildSoundEnvironmentEntryFromLtx(const CUpdateEntry &file, std::vec
         if (!TryGetValueNoCase(doc, kFloatKeys[i].Section, kFloatKeys[i].Key, num) || !TryParseFloatText(num, vals[i]))
             return false;
     }
-    bool hasPreset = false;
     UInt32 preset = 0;
-    if (version > 3)
+    bool hasPresetKey = false;
+    const CLtxSection *env = FindSectionNoCase(doc, "environment");
+    value = FindFirstValueNoCase(env, "preset_id");
+    if (value)
     {
-        const CLtxSection *env = FindSectionNoCase(doc, "environment");
-        value = FindFirstValueNoCase(env, "preset_id");
-        if (value)
-        {
-            if (!TryParseUInt32Text(*value, preset))
-                return false;
-            hasPreset = true;
-        }
+        if (!TryParseUInt32Text(*value, preset))
+            return false;
+        hasPresetKey = true;
     }
+    bool hasExtended = false;
+    float extVals[12] = {};
+    UInt32 decayHfLimit = 0;
+    if (version == 5)
+    {
+        std::string num;
+        if (!TryGetValueNoCase(doc, "extended", "room_lf", num) || !TryParseFloatText(num, extVals[0]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "reflections_pan_x", num) || !TryParseFloatText(num, extVals[1]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "reverb_pan_x", num) || !TryParseFloatText(num, extVals[2]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "decay_hf_limit", num) || !TryParseUInt32Text(num, decayHfLimit))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "echo_time", num) || !TryParseFloatText(num, extVals[3]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "echo_depth", num) || !TryParseFloatText(num, extVals[4]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "reverb_delay_ex", num) || !TryParseFloatText(num, extVals[5]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "decay_lf_ratio", num) || !TryParseFloatText(num, extVals[6]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "modulation_time", num) || !TryParseFloatText(num, extVals[7]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "modulation_depth", num) || !TryParseFloatText(num, extVals[8]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "hf_reference", num) || !TryParseFloatText(num, extVals[9]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "lf_reference", num) || !TryParseFloatText(num, extVals[10]))
+            return false;
+        if (!TryGetValueNoCase(doc, "extended", "density", num) || !TryParseFloatText(num, extVals[11]))
+            return false;
+        hasExtended = true;
+    }
+    const bool writePreset = (version != 3) || hasPresetKey;
     out.clear();
     WriteLE32(out, version);
     AppendCString(out, name);
     for (unsigned i = 0; i < 12; ++i)
         WriteLEFloat(out, vals[i]);
-    if (version > 3)
-        WriteLE32(out, hasPreset ? preset : 0);
+    if (writePreset)
+        WriteLE32(out, preset);
+    if (hasExtended)
+    {
+        for (unsigned i = 0; i < 3; ++i)
+            WriteLEFloat(out, extVals[i]);
+        WriteLE32(out, decayHfLimit);
+        for (unsigned i = 3; i < 12; ++i)
+            WriteLEFloat(out, extVals[i]);
+    }
     return true;
 }
 
@@ -2380,23 +2664,88 @@ static bool BuildSoundEnvironmentFromLtx(const std::vector<CUpdateEntry> &files,
 
 static std::string ShaderXrlcFlagsToCsv(UInt32 flags)
 {
-    // Keep stkutils-compatible output: due operator precedence there,
-    // all symbolic flags are emitted when bit 0 is set, otherwise none.
-    if ((flags & 0x1) == 0)
-        return std::string();
-    return "CSF_COLLISION,CSF_RENDERING,CSF_OPTIMIZE_UV,"
-           "CSF_VERTEX_LIGHT,CSF_CAST_SHADOW,CSF_UNKNOWN_1,CSF_UNKNOWN_2,";
+    static const struct CFlagName
+    {
+        UInt32 Mask;
+        const char *Name;
+    } kFlagNames[] =
+    {
+        { 0x1,  "CSF_COLLISION" },
+        { 0x2,  "CSF_RENDERING" },
+        { 0x4,  "CSF_OPTIMIZE_UV" },
+        { 0x8,  "CSF_VERTEX_LIGHT" },
+        { 0x10, "CSF_CAST_SHADOW" },
+        { 0x20, "CSF_UNKNOWN_1" },
+        { 0x40, "CSF_UNKNOWN_2" }
+    };
+    std::string out;
+    for (unsigned i = 0; i < Z7_ARRAY_SIZE(kFlagNames); ++i)
+    {
+        if ((flags & kFlagNames[i].Mask) == 0)
+            continue;
+        out += kFlagNames[i].Name;
+        out += ',';
+    }
+    return out;
+}
+
+static bool TryParseShaderXrlcFlagsText(const std::string &value, UInt32 &flags)
+{
+    flags = 0;
+    std::vector<std::string> tokens;
+    SplitCsvTokens(value, tokens);
+    for (size_t i = 0; i < tokens.size(); ++i)
+    {
+        if (EqualsNoCaseAscii(tokens[i], "CSF_COLLISION"))
+        {
+            flags |= 0x1;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_RENDERING"))
+        {
+            flags |= 0x2;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_OPTIMIZE_UV"))
+        {
+            flags |= 0x4;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_VERTEX_LIGHT"))
+        {
+            flags |= 0x8;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_CAST_SHADOW"))
+        {
+            flags |= 0x10;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_UNKNOWN_1"))
+        {
+            flags |= 0x20;
+            continue;
+        }
+        if (EqualsNoCaseAscii(tokens[i], "CSF_UNKNOWN_2"))
+        {
+            flags |= 0x40;
+            continue;
+        }
+        UInt32 numeric = 0;
+        if (!TryParseUInt32Text(tokens[i], numeric))
+            return false;
+        flags |= numeric;
+    }
+    return true;
 }
 
 static bool ParseShadersXrlc(const std::vector<Byte> &file,
     bool binMode,
     CObjectVector<CItem> &items)
 {
-    if (file.empty() || (file.size() % 0x90) != 0)
+    if ((file.size() % 0x90) != 0)
         return false;
     const size_t count = file.size() / 0x90;
-    if (count == 0)
-        return false;
     if (binMode)
     {
         for (size_t i = 0; i < count; ++i)
@@ -2445,18 +2794,15 @@ static bool BuildShadersXrlcFromBin(const std::vector<CUpdateEntry> &files, std:
         if (files[i].Data.size() != 0x90)
             return false;
         std::vector<Byte> record = files[i].Data;
-        // Preserve byte-identical round-trips unless the entry was actually renamed.
-        if (files[i].TemplateBytes.size() == 0x90)
-        {
-            std::string templateName = ReadFixedCString(files[i].TemplateBytes, 0, 0x80);
-            NormalizePathA(templateName);
-            const std::string pathName = files[i].Path.substr(13, files[i].Path.size() - 17);
-            if (ToLowerAscii(templateName) != ToLowerAscii(pathName))
-                SetFixedCString(record.data(), 0x80, pathName);
-        }
+        const std::string pathName = files[i].Path.substr(13, files[i].Path.size() - 17);
+        std::string storedName = ReadFixedCString(record, 0, 0x80);
+        NormalizePathA(storedName);
+        // The archive path is authoritative for new entries and explicit renames.
+        if (ToLowerAscii(storedName) != ToLowerAscii(pathName))
+            SetFixedCString(record.data(), 0x80, pathName);
         out.insert(out.end(), record.begin(), record.end());
     }
-    return !out.empty();
+    return true;
 }
 
 static bool BuildShadersXrlcFromLtx(const std::vector<CUpdateEntry> &files, std::vector<Byte> &out)
@@ -2487,8 +2833,6 @@ static bool BuildShadersXrlcFromLtx(const std::vector<CUpdateEntry> &files, std:
     const size_t templateCount = root->TemplateBytes.size() / 0x90;
     if (count == 0)
         count = (UInt32)templateCount;
-    if (count == 0)
-        return false;
     out.clear();
     out.reserve((size_t)count * 0x90);
     for (UInt32 i = 0; i < count; ++i)
@@ -2529,26 +2873,8 @@ static bool BuildShadersXrlcFromLtx(const std::vector<CUpdateEntry> &files, std:
                 if (!hasTemplate || TrimAscii(*value) != ShaderXrlcFlagsToCsv(flags))
                 {
                     UInt32 parsedFlags = 0;
-                    std::vector<std::string> tokens;
-                    SplitCsvTokens(*value, tokens);
-                    for (size_t t = 0; t < tokens.size(); ++t)
-                    {
-                        if (EqualsNoCaseAscii(tokens[t], "CSF_COLLISION")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_RENDERING")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_OPTIMIZE_UV")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_VERTEX_LIGHT")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_CAST_SHADOW")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_UNKNOWN_1")
-                            || EqualsNoCaseAscii(tokens[t], "CSF_UNKNOWN_2"))
-                        {
-                            parsedFlags |= 0x1;
-                            continue;
-                        }
-                        UInt32 numeric = 0;
-                        if (!TryParseUInt32Text(tokens[t], numeric))
-                            return false;
-                        parsedFlags |= numeric;
-                    }
+                    if (!TryParseShaderXrlcFlagsText(*value, parsedFlags))
+                        return false;
                     flags = parsedFlags;
                 }
             }
@@ -3018,6 +3344,20 @@ static bool TryReadGameMtlMaterialId(const std::vector<Byte> &data, UInt32 &id)
     return true;
 }
 
+static bool TryReadGameMtlMaterialName(const std::vector<Byte> &data, std::string &name)
+{
+    name.clear();
+    std::vector<CChunk> chunks;
+    if (!ParseChunks(data, 0, data.size(), chunks))
+        return false;
+    const CChunk *c = FindChunkById(chunks, 0x1000);
+    if (!c || c->Size < 4)
+        return false;
+    UInt64 pos = c->DataOffset + 4;
+    const UInt64 end = c->DataOffset + c->Size;
+    return ReadCStringAdv(data, pos, end, name) && !name.empty();
+}
+
 static bool TryReadGameMtlPairId(const std::vector<Byte> &data, UInt32 &id)
 {
     std::vector<CChunk> chunks;
@@ -3048,38 +3388,42 @@ static bool BuildGameMtlFromBin(const std::vector<CUpdateEntry> &files, std::vec
         const std::string lower = ToLowerAscii(files[i].Path);
         if (lower == "version.bin")
         {
+            if (files[i].Data.size() != 2)
+                return false;
             version = files[i].Data;
             hasVersion = true;
             continue;
         }
         if (lower == "autoinc.bin")
         {
+            if (files[i].Data.size() != 8)
+                return false;
             autoinc = files[i].Data;
             hasAutoinc = true;
             continue;
         }
         if (StartsWithNoCaseAscii(files[i].Path, "MATERIALS\\") && EndsWithNoCaseAscii(files[i].Path, ".bin"))
         {
+            CChunk chunk = { 0, 0, (UInt32)files[i].Data.size() };
+            CGameMtlMaterial mat;
+            if (!ParseGameMtlMaterialDef(files[i].Data, chunk, mat))
+                return false;
             materials.push_back(&files[i].Data);
-            UInt32 id;
-            if (TryReadGameMtlMaterialId(files[i].Data, id))
-            {
-                if (!hasMaterialIds || id > maxMaterialId)
-                    maxMaterialId = id;
-                hasMaterialIds = true;
-            }
+            if (!hasMaterialIds || mat.Id > maxMaterialId)
+                maxMaterialId = mat.Id;
+            hasMaterialIds = true;
             continue;
         }
         if (StartsWithNoCaseAscii(files[i].Path, "MATERIAL_PAIRS\\") && EndsWithNoCaseAscii(files[i].Path, ".bin"))
         {
+            CChunk chunk = { 0, 0, (UInt32)files[i].Data.size() };
+            CGameMtlPair pair;
+            if (!ParseGameMtlPairDef(files[i].Data, chunk, pair))
+                return false;
             pairs.push_back(&files[i].Data);
-            UInt32 id;
-            if (TryReadGameMtlPairId(files[i].Data, id))
-            {
-                if (!hasPairIds || id > maxPairId)
-                    maxPairId = id;
-                hasPairIds = true;
-            }
+            if (!hasPairIds || pair.Id > maxPairId)
+                maxPairId = pair.Id;
+            hasPairIds = true;
             continue;
         }
     }
@@ -3734,6 +4078,166 @@ static bool ParseParticles(const std::vector<Byte> &file,
     return true;
 }
 
+// Keep raw particle payloads close to what the engine actually expects to read
+static bool TryValidateParticleEffectEntry(const std::vector<Byte> &data)
+{
+    std::vector<CChunk> sub;
+    if (!ParseChunks(data, 0, data.size(), sub))
+        return false;
+    const CChunk *versionChunk = FindChunkById(sub, 1);
+    const CChunk *nameChunk = FindChunkById(sub, 2);
+    const CChunk *effectDataChunk = FindChunkById(sub, 3);
+    const CChunk *actionListChunk = FindChunkById(sub, 4);
+    if (!versionChunk || !nameChunk || !effectDataChunk || !actionListChunk)
+        return false;
+    if (versionChunk->Size != 2 || ReadLE16(&data[(size_t)versionChunk->DataOffset]) != 1)
+        return false;
+    std::string nameA;
+    if (!ParseSingleCStringChunk(data, *nameChunk, nameA))
+        return false;
+    if (effectDataChunk->Size != 4 || actionListChunk->Size == 0)
+        return false;
+
+    UInt32 flags = 0;
+    const CChunk *flagsChunk = FindChunkById(sub, 5);
+    if (flagsChunk && flagsChunk->Size != 0)
+    {
+        if (flagsChunk->Size != 4)
+            return false;
+        flags = ReadLE32(&data[(size_t)flagsChunk->DataOffset]);
+    }
+
+    const CChunk *spriteChunk = FindChunkById(sub, 7);
+    if (spriteChunk && spriteChunk->Size != 0)
+    {
+        UInt64 pos = spriteChunk->DataOffset;
+        const UInt64 end = spriteChunk->DataOffset + spriteChunk->Size;
+        std::string shaderName;
+        std::string textureName;
+        if (!ReadCStringAdv(data, pos, end, shaderName)
+            || !ReadCStringAdv(data, pos, end, textureName)
+            || pos != end)
+            return false;
+    }
+    if ((flags & (1U << 0)) != 0 && (!spriteChunk || spriteChunk->Size == 0))
+        return false;
+
+    const CChunk *frameChunk = FindChunkById(sub, 6);
+    if (frameChunk && frameChunk->Size != 0 && frameChunk->Size != 28)
+        return false;
+    if ((flags & (1U << 10)) != 0 && (!frameChunk || frameChunk->Size != 28))
+        return false;
+
+    const CChunk *timeLimitChunk = FindChunkById(sub, 8);
+    if (timeLimitChunk && timeLimitChunk->Size != 0 && timeLimitChunk->Size != 4)
+        return false;
+    if ((flags & (1U << 14)) != 0 && (!timeLimitChunk || timeLimitChunk->Size != 4))
+        return false;
+
+    const CChunk *collisionChunk = FindChunkById(sub, 0x21);
+    if (collisionChunk && collisionChunk->Size != 0 && collisionChunk->Size != 12)
+        return false;
+    if ((flags & (1U << 16)) != 0 && (!collisionChunk || collisionChunk->Size != 12))
+        return false;
+
+    const CChunk *velocityScaleChunk = FindChunkById(sub, 0x22);
+    if (velocityScaleChunk && velocityScaleChunk->Size != 0 && velocityScaleChunk->Size != 12)
+        return false;
+    if ((flags & (1U << 18)) != 0 && (!velocityScaleChunk || velocityScaleChunk->Size != 12))
+        return false;
+
+    const CChunk *alignToPathChunk = FindChunkById(sub, 0x25);
+    if (alignToPathChunk && alignToPathChunk->Size != 0 && alignToPathChunk->Size != 12)
+        return false;
+
+    return true;
+}
+
+static bool TryValidateParticleGroupEntry(const std::vector<Byte> &data)
+{
+    std::vector<CChunk> sub;
+    if (!ParseChunks(data, 0, data.size(), sub))
+        return false;
+    const CChunk *versionChunk = FindChunkById(sub, 1);
+    const CChunk *nameChunk = FindChunkById(sub, 2);
+    if (!versionChunk || !nameChunk)
+        return false;
+    if (versionChunk->Size != 2 || ReadLE16(&data[(size_t)versionChunk->DataOffset]) != 3)
+        return false;
+    std::string nameA;
+    if (!ParseSingleCStringChunk(data, *nameChunk, nameA))
+        return false;
+
+    const CChunk *flagsChunk = FindChunkById(sub, 3);
+    if (flagsChunk && flagsChunk->Size != 0 && flagsChunk->Size != 4)
+        return false;
+
+    const CChunk *timeLimitChunk = FindChunkById(sub, 5);
+    if (timeLimitChunk && timeLimitChunk->Size != 0 && timeLimitChunk->Size != 4)
+        return false;
+
+    const CChunk *effectsChunk = FindChunkById(sub, 4);
+    const CChunk *legacyEffectsChunk = FindChunkById(sub, 7);
+    if (effectsChunk)
+    {
+        std::vector<CParticleGroupEffect> effects;
+        if (!ParseParticleGroupEffectsChunk(data, *effectsChunk, false, effects))
+            return false;
+    }
+    else if (legacyEffectsChunk)
+    {
+        std::vector<CParticleGroupEffect> effects;
+        if (!ParseParticleGroupEffectsChunk(data, *legacyEffectsChunk, true, effects))
+            return false;
+    }
+    else
+    {
+        // The engine requires either the current effects chunk or the legacy one.
+        return false;
+    }
+
+    return true;
+}
+
+static bool TryReadParticleBinCanonicalPath(const std::string &pathA,
+    const std::vector<Byte> &data,
+    std::string &canonicalPath)
+{
+    canonicalPath.clear();
+    const std::string lowerPath = ToLowerAscii(pathA);
+    if (lowerPath == "particles.ltx")
+    {
+        canonicalPath = "particles.ltx";
+        return true;
+    }
+    if (EndsWithNoCaseAscii(pathA, ".fg"))
+    {
+        if (data.size() != 0x248)
+            return false;
+        std::string nameA = ReadFixedCString(data, 0, 0x248);
+        if (nameA.empty())
+            return false;
+        canonicalPath = "firstgen\\" + nameA + ".fg";
+        NormalizePathA(canonicalPath);
+        return !canonicalPath.empty();
+    }
+    if (EndsWithNoCaseAscii(pathA, ".pe") || EndsWithNoCaseAscii(pathA, ".pg"))
+    {
+        CChunk chunk;
+        chunk.Id = 0;
+        chunk.DataOffset = 0;
+        chunk.Size = (UInt32)data.size();
+        std::string nameA;
+        if (!ParseParticleNamedChunk(data, chunk, nameA) || nameA.empty())
+            return false;
+        canonicalPath = nameA;
+        canonicalPath += EndsWithNoCaseAscii(pathA, ".pe") ? ".pe" : ".pg";
+        NormalizePathA(canonicalPath);
+        return !canonicalPath.empty();
+    }
+    return false;
+}
+
 static bool TryParseParticlesVersion(const std::vector<Byte> &data, UInt16 &version)
 {
     version = 1;
@@ -3778,23 +4282,37 @@ static bool BuildParticlesFromBin(const std::vector<CUpdateEntry> &files, std::v
             UInt16 parsed;
             if (TryParseParticlesVersion(files[i].Data, parsed))
             {
+                if (parsed != 1)
+                    return false;
                 version = parsed;
                 hasVersionText = true;
             }
             continue;
         }
+        std::string canonical;
         if (EndsWithNoCaseAscii(files[i].Path, ".fg"))
         {
+            if (!TryReadParticleBinCanonicalPath(files[i].Path, files[i].Data, canonical)
+                || lower != ToLowerAscii(canonical))
+                return false;
             firstgen.push_back(&files[i].Data);
             continue;
         }
         if (EndsWithNoCaseAscii(files[i].Path, ".pe"))
         {
+            if (!TryReadParticleBinCanonicalPath(files[i].Path, files[i].Data, canonical)
+                || lower != ToLowerAscii(canonical)
+                || !TryValidateParticleEffectEntry(files[i].Data))
+                return false;
             effects.push_back(&files[i].Data);
             continue;
         }
         if (EndsWithNoCaseAscii(files[i].Path, ".pg"))
         {
+            if (!TryReadParticleBinCanonicalPath(files[i].Path, files[i].Data, canonical)
+                || lower != ToLowerAscii(canonical)
+                || !TryValidateParticleGroupEntry(files[i].Data))
+                return false;
             groups.push_back(&files[i].Data);
             continue;
         }
@@ -3834,7 +4352,32 @@ static bool BuildParticlesFromBin(const std::vector<CUpdateEntry> &files, std::v
     return true;
 }
 
-static bool BuildParticleGroupEntryFromLtx(const CUpdateEntry &file, std::vector<Byte> &out)
+static bool TryDeriveParticleGroupNameFromLtxPath(const std::string &pathA,
+    const CLtxDocument &doc,
+    std::string &name)
+{
+    name = GetPathWithoutExtAscii(pathA);
+    if (EndsWithNoCaseAscii(name, "_group"))
+    {
+        name.erase(name.size() - 6);
+    }
+    else
+    {
+        std::string docName;
+        // Keep the synthetic _group suffix stable when users rename extracted group files.
+        if (TryGetValueNoCase(doc, "general", "name", docName) && !docName.empty())
+        {
+            NormalizePathA(docName);
+            const std::string marker = docName + "_group";
+            if (StartsWithNoCaseAscii(name, marker.c_str()))
+                name = docName + name.substr(marker.size());
+        }
+    }
+    NormalizePathA(name);
+    return !name.empty();
+}
+
+static bool BuildParticleGroupEntryFromLtx(const CUpdateEntry &file, std::string &binPath, std::vector<Byte> &out)
 {
     CLtxDocument doc;
     if (!ParseLtxDocument(file.Data, doc))
@@ -3846,9 +4389,10 @@ static bool BuildParticleGroupEntryFromLtx(const CUpdateEntry &file, std::vector
     UInt32 serviceFlags = 0;
     if (TryGetValueNoCase(doc, "general", "service_flags", value) && !TryParseUInt32Text(value, serviceFlags))
         return false;
-    std::string name = GetPathWithoutExtAscii(file.Path);
-    if (EndsWithNoCaseAscii(name, "_group"))
-        name.erase(name.size() - 6);
+    std::string name;
+    if (!TryDeriveParticleGroupNameFromLtxPath(file.Path, doc, name))
+        return false;
+    binPath = name + ".pg";
     UInt32 flags = 0;
     if (TryGetValueNoCase(doc, "general", "flags", value) && !TryParseUInt32Text(value, flags))
         return false;
@@ -3965,11 +4509,7 @@ static bool BuildParticlesFromLtx(const std::vector<CUpdateEntry> &files, std::v
         if (EndsWithNoCaseAscii(files[i].Path, ".ltx"))
         {
             CUpdateEntry entry;
-            std::string stem = GetPathWithoutExtAscii(files[i].Path);
-            if (EndsWithNoCaseAscii(stem, "_group"))
-                stem.erase(stem.size() - 6);
-            entry.Path = stem + ".pg";
-            if (!BuildParticleGroupEntryFromLtx(files[i], entry.Data))
+            if (!BuildParticleGroupEntryFromLtx(files[i], entry.Path, entry.Data))
                 return false;
             binFiles.push_back(entry);
         }
@@ -3984,16 +4524,17 @@ HRESULT CHandler::Parse()
     _formatKind = EFormatKind::Unknown;
     if (!_stream)
         return E_FAIL;
-    if (_phySize < 8)
-        return S_FALSE;
     if (_phySize > (UInt64)SIZE_MAX)
         return E_FAIL;
     std::vector<Byte> file((size_t)_phySize);
-    RINOK(SeekAbs(_stream, 0));
-    RINOK(ReadExact(_stream, file.data(), file.size()));
+    if (_phySize != 0)
+    {
+        RINOK(SeekAbs(_stream, 0));
+        RINOK(ReadExact(_stream, file.data(), file.size()));
+    }
     const bool binMode = (_mode == EMode::Bin);
     std::vector<CChunk> top;
-    if (ParseChunks(file, 0, _phySize, top))
+    if (_phySize >= 8 && ParseChunks(file, 0, _phySize, top))
     {
         if (ParseShaders(file, top, binMode, _items))
         {
@@ -4214,24 +4755,136 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
     if (!outStream || !updateCallback)
         return E_INVALIDARG;
     const bool binMode = (_mode == EMode::Bin);
+    auto isSupportedBinRename = [&](const std::string &oldPathA) -> bool
+    {
+        switch (_formatKind)
+        {
+            case EFormatKind::Shaders:
+                return StartsWithNoCaseAscii(oldPathA, "BLENDERS\\") && EndsWithNoCaseAscii(oldPathA, ".bin");
+            case EFormatKind::ShadersXrlc:
+                return StartsWithNoCaseAscii(oldPathA, "SHADERS_XRLC\\") && EndsWithNoCaseAscii(oldPathA, ".bin");
+            default:
+                return false;
+        }
+    };
+    auto isSupportedNewBinItem = [&](const std::string &pathA, const std::vector<Byte> &data) -> bool
+    {
+        const std::string lowerPath = ToLowerAscii(pathA);
+        switch (_formatKind)
+        {
+            case EFormatKind::Shaders:
+                if (lowerPath == "constants.bin" || lowerPath == "matrices.bin")
+                    return true;
+                return StartsWithNoCaseAscii(pathA, "BLENDERS\\") && EndsWithNoCaseAscii(pathA, ".bin");
+            case EFormatKind::ShadersXrlc:
+                return StartsWithNoCaseAscii(pathA, "SHADERS_XRLC\\") && EndsWithNoCaseAscii(pathA, ".bin");
+            case EFormatKind::SoundEnvironment:
+            {
+                if (!StartsWithNoCaseAscii(pathA, "SENVIRONMENT\\") || !EndsWithNoCaseAscii(pathA, ".bin"))
+                    return false;
+                std::string nameA;
+                if (!TryReadSoundEnvironmentEntryName(data, nameA))
+                    return false;
+                std::string canonical = "SENVIRONMENT\\" + nameA + ".bin";
+                NormalizePathA(canonical);
+                return lowerPath == ToLowerAscii(canonical);
+            }
+            case EFormatKind::GameMtl:
+            {
+                if (lowerPath == "version.bin" || lowerPath == "autoinc.bin")
+                    return true;
+                if (StartsWithNoCaseAscii(pathA, "MATERIALS\\") && EndsWithNoCaseAscii(pathA, ".bin"))
+                {
+                    std::string nameA;
+                    if (!TryReadGameMtlMaterialName(data, nameA))
+                        return false;
+                    std::string canonical = "MATERIALS\\" + nameA + ".bin";
+                    NormalizePathA(canonical);
+                    return lowerPath == ToLowerAscii(canonical);
+                }
+                if (StartsWithNoCaseAscii(pathA, "MATERIAL_PAIRS\\") && EndsWithNoCaseAscii(pathA, ".bin"))
+                {
+                    UInt32 id = 0;
+                    if (!TryReadGameMtlPairId(data, id))
+                        return false;
+                    const std::string canonical = "MATERIAL_PAIRS\\" + std::to_string((unsigned long long)id) + ".bin";
+                    return lowerPath == ToLowerAscii(canonical);
+                }
+                return false;
+            }
+            case EFormatKind::Lanims:
+            {
+                if (!StartsWithNoCaseAscii(pathA, "LANIMS\\") || !EndsWithNoCaseAscii(pathA, ".bin"))
+                    return false;
+                const std::string name = lowerPath.substr(7, lowerPath.size() - 11);
+                if (!StartsWithNoCaseAscii(name, "item_"))
+                    return false;
+                const char *num = name.c_str() + 5;
+                char *end = NULL;
+                const long parsed = strtol(num, &end, 10);
+                return end != num && *end == '\0' && parsed >= 0 && parsed <= INT_MAX;
+            }
+            case EFormatKind::Particles:
+            {
+                std::string canonical;
+                if (!TryReadParticleBinCanonicalPath(pathA, data, canonical))
+                    return false;
+                return lowerPath == ToLowerAscii(canonical);
+            }
+            default:
+                return true;
+        }
+    };
+    auto isSupportedNewLtxItem = [&](const std::string &pathA, bool isDir) -> bool
+    {
+        const std::string lowerPath = ToLowerAscii(pathA);
+        switch (_formatKind)
+        {
+            case EFormatKind::GameMtl:
+                if (isDir)
+                    return StartsWithNoCaseAscii(pathA, "MATERIALS\\") || StartsWithNoCaseAscii(pathA, "MATERIAL_PAIRS\\");
+                if (lowerPath == "game_materials.ltx" || lowerPath == "version.bin" || lowerPath == "autoinc.bin")
+                    return true;
+                if ((StartsWithNoCaseAscii(pathA, "MATERIALS\\") || StartsWithNoCaseAscii(pathA, "MATERIAL_PAIRS\\"))
+                    && (EndsWithNoCaseAscii(pathA, ".ltx") || EndsWithNoCaseAscii(pathA, ".bin")))
+                    return true;
+                return false;
+            case EFormatKind::ShadersXrlc:
+                if (isDir)
+                    return StartsWithNoCaseAscii(pathA, "SHADERS_XRLC\\");
+                if (lowerPath == "shaders_xrlc.ltx")
+                    return true;
+                return StartsWithNoCaseAscii(pathA, "SHADERS_XRLC\\") && EndsWithNoCaseAscii(pathA, ".bin");
+            default:
+                return true;
+        }
+    };
+    bool hadShaderConstantsSection = false;
+    bool hadShaderMatricesSection = false;
     std::vector<CUpdateEntry> files;
     std::map<std::string, size_t> lowerToIndex;
-    // LTX mode exposes synthetic root documents that must survive every rebuild unchanged
+    // Synthetic control documents are generated views, so they cannot be renamed or removed in-place.
     std::vector<std::string> requiredSyntheticControls;
-    if (!binMode)
+    for (unsigned i = 0; i < _items.Size(); ++i)
     {
-        for (unsigned i = 0; i < _items.Size(); ++i)
+        const CItem &item = _items[i];
+        if (item.Path.IsEmpty())
+            continue;
+        std::string itemPath = PathToAnsi(item.Path);
+        NormalizePathA(itemPath);
+        if (itemPath.empty())
+            continue;
+        const std::string lowerItemPath = ToLowerAscii(itemPath);
+        if (!item.IsDir && IsSyntheticControlPathLower(lowerItemPath))
+            requiredSyntheticControls.push_back(lowerItemPath);
+        if (!binMode && _formatKind == EFormatKind::Shaders)
         {
-            const CItem &item = _items[i];
-            if (item.IsDir || item.Path.IsEmpty())
-                continue;
-            std::string itemPath = PathToAnsi(item.Path);
-            NormalizePathA(itemPath);
-            if (itemPath.empty())
-                continue;
-            const std::string lowerItemPath = ToLowerAscii(itemPath);
-            if (IsSyntheticControlPathLower(lowerItemPath))
-                requiredSyntheticControls.push_back(lowerItemPath);
+            if (lowerItemPath == "constants"
+                || (!item.IsDir && StartsWithNoCaseAscii(itemPath, "CONSTANTS\\") && EndsWithNoCaseAscii(itemPath, ".ltx")))
+                hadShaderConstantsSection = true;
+            if (lowerItemPath == "matrices"
+                || (!item.IsDir && StartsWithNoCaseAscii(itemPath, "MATRICES\\") && EndsWithNoCaseAscii(itemPath, ".ltx")))
+                hadShaderMatricesSection = true;
         }
     }
     for (UInt32 i = 0; i < numItems; ++i)
@@ -4275,7 +4928,7 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
             isDir = _items[(int)indexInArc].IsDir;
         }
         NormalizePath(path);
-        if (isDir || path.IsEmpty())
+        if (path.IsEmpty())
             continue;
         std::vector<Byte> data;
         std::vector<Byte> templateBytes;
@@ -4299,10 +4952,24 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
         if (pathA.empty())
             continue;
         const std::string lower = ToLowerAscii(pathA);
+        if (binMode && indexInArc < (UInt32)_items.Size())
+        {
+            std::string oldPathA = PathToAnsi(_items[(int)indexInArc].Path);
+            NormalizePathA(oldPathA);
+            const std::string oldLower = ToLowerAscii(oldPathA);
+            // Most bin-mode views derive their names from the embedded payload, not the archive path.
+            if (!oldLower.empty() && oldLower != lower && !isSupportedBinRename(oldPathA))
+                return E_INVALIDARG;
+        }
+        if (binMode && !isDir && newData != 0 && indexInArc >= (UInt32)_items.Size() && !isSupportedNewBinItem(pathA, data))
+            return E_INVALIDARG;
+        if (!binMode && newData != 0 && indexInArc >= (UInt32)_items.Size() && !isSupportedNewLtxItem(pathA, isDir))
+            return E_INVALIDARG;
         std::map<std::string, size_t>::const_iterator it = lowerToIndex.find(lower);
         if (it == lowerToIndex.end())
         {
             CUpdateEntry entry;
+            entry.IsDir = isDir;
             entry.Path = pathA;
             entry.Data.swap(data);
             entry.TemplateBytes.swap(templateBytes);
@@ -4311,17 +4978,47 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
         }
         else
         {
+            files[it->second].IsDir = isDir;
             files[it->second].Path = pathA;
             files[it->second].Data.swap(data);
             files[it->second].TemplateBytes.swap(templateBytes);
         }
     }
+    // Missing one here means the user tried to rename or delete a generated control view.
+    for (size_t i = 0; i < requiredSyntheticControls.size(); ++i)
+        if (lowerToIndex.find(requiredSyntheticControls[i]) == lowerToIndex.end())
+            return E_INVALIDARG;
     if (!binMode)
     {
-        // Missing one here means the user tried to rename or delete a generated control view
-        for (size_t i = 0; i < requiredSyntheticControls.size(); ++i)
-            if (lowerToIndex.find(requiredSyntheticControls[i]) == lowerToIndex.end())
-                return E_INVALIDARG;
+        if (_formatKind == EFormatKind::Shaders)
+        {
+            bool hasConstants = false;
+            bool hasMatrices = false;
+            for (size_t i = 0; i < files.size(); ++i)
+            {
+                const std::string lower = ToLowerAscii(files[i].Path);
+                if (lower == "constants" || StartsWithNoCaseAscii(files[i].Path, "CONSTANTS\\"))
+                    hasConstants = true;
+                if (lower == "matrices" || StartsWithNoCaseAscii(files[i].Path, "MATRICES\\"))
+                    hasMatrices = true;
+            }
+            if (hadShaderConstantsSection && !hasConstants)
+            {
+                CUpdateEntry entry;
+                entry.IsDir = true;
+                entry.Path = "CONSTANTS";
+                lowerToIndex["constants"] = files.size();
+                files.push_back(entry);
+            }
+            if (hadShaderMatricesSection && !hasMatrices)
+            {
+                CUpdateEntry entry;
+                entry.IsDir = true;
+                entry.Path = "MATRICES";
+                lowerToIndex["matrices"] = files.size();
+                files.push_back(entry);
+            }
+        }
     }
     if (files.empty())
         return E_INVALIDARG;
