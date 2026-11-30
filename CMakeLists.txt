@@ -1,39 +1,44 @@
-cmake_minimum_required(VERSION 3.16)
-project(xr_plugin LANGUAGES C CXX)
+cmake_minimum_required(VERSION 3.21)
+project(xr_plugin VERSION 1.0.0 LANGUAGES C CXX)
 
-set(ROOT ${CMAKE_CURRENT_LIST_DIR})
-set(Z7_ROOT ${ROOT}/third_party/7zip)
+option(XR_BUILD_TESTS "Build the unit tests" ON)
 
-if (NOT EXISTS "${Z7_ROOT}/CPP/7zip/Archive/IArchive.h")
-  message(FATAL_ERROR "third_party/7zip is missing. Run:\n  git submodule update --init --recursive")
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+# Static CRT, so users don't need the Visual C++ redistributable.
+set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+
+set(Z7_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/third_party/7zip)
+set(XR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/CPP/7zip/Archive/Xr)
+
+if(NOT EXISTS "${Z7_ROOT}/CPP/7zip/Archive/IArchive.h")
+  message(FATAL_ERROR "Submodules are missing. Run:\n  git submodule update --init --recursive")
 endif()
 
-set(SRC_XR
-  ${ROOT}/CPP/7zip/Archive/Xr/XrHandler.cpp
-  ${ROOT}/CPP/7zip/Archive/Xr/XrRegister.cpp
-  ${Z7_ROOT}/CPP/7zip/Archive/ArchiveExports.cpp
-  ${Z7_ROOT}/CPP/7zip/Archive/DllExports2.cpp
+# --- Plugin sources ---------------------------------------------------------
+
+set(XR_SOURCES
+  ${XR_DIR}/XrHandler.cpp
 )
 
-set(SRC_AR_COMMON
+# --- 7-Zip sources the handler needs ----------------------------------------
+
+set(Z7_SOURCES
   ${Z7_ROOT}/CPP/7zip/Archive/Common/CoderMixer2.cpp
   ${Z7_ROOT}/CPP/7zip/Archive/Common/HandlerOut.cpp
   ${Z7_ROOT}/CPP/7zip/Archive/Common/InStreamWithCRC.cpp
   ${Z7_ROOT}/CPP/7zip/Archive/Common/ItemNameUtils.cpp
   ${Z7_ROOT}/CPP/7zip/Archive/Common/OutStreamWithCRC.cpp
   ${Z7_ROOT}/CPP/7zip/Archive/Common/ParseProperties.cpp
-)
 
-set(SRC_7Z_COMMON
   ${Z7_ROOT}/CPP/7zip/Common/CreateCoder.cpp
   ${Z7_ROOT}/CPP/7zip/Common/CWrappers.cpp
+  ${Z7_ROOT}/CPP/7zip/Common/FilterCoder.cpp
   ${Z7_ROOT}/CPP/7zip/Common/InBuffer.cpp
   ${Z7_ROOT}/CPP/7zip/Common/InOutTempBuffer.cpp
-  ${Z7_ROOT}/CPP/7zip/Common/FilterCoder.cpp
   ${Z7_ROOT}/CPP/7zip/Common/LimitedStreams.cpp
   ${Z7_ROOT}/CPP/7zip/Common/MethodId.cpp
   ${Z7_ROOT}/CPP/7zip/Common/MethodProps.cpp
-  ${Z7_ROOT}/CPP/Common/UTFConvert.cpp
   ${Z7_ROOT}/CPP/7zip/Common/OutBuffer.cpp
   ${Z7_ROOT}/CPP/7zip/Common/ProgressUtils.cpp
   ${Z7_ROOT}/CPP/7zip/Common/PropId.cpp
@@ -42,24 +47,22 @@ set(SRC_7Z_COMMON
   ${Z7_ROOT}/CPP/7zip/Common/StreamUtils.cpp
   ${Z7_ROOT}/CPP/7zip/Common/UniqBlocks.cpp
   ${Z7_ROOT}/CPP/7zip/Common/VirtThread.cpp
-)
 
-set(SRC_COMMON
+  ${Z7_ROOT}/CPP/7zip/Compress/CopyCoder.cpp
+
   ${Z7_ROOT}/CPP/Common/CRC.cpp
-  ${Z7_ROOT}/CPP/Common/CrcReg.cpp
   ${Z7_ROOT}/CPP/Common/IntToString.cpp
   ${Z7_ROOT}/CPP/Common/LzFindPrepare.cpp
-  ${Z7_ROOT}/CPP/Common/NewHandler.cpp
   ${Z7_ROOT}/CPP/Common/MyString.cpp
-  ${Z7_ROOT}/CPP/Common/StringConvert.cpp
-  ${Z7_ROOT}/CPP/Common/StringToInt.cpp
   ${Z7_ROOT}/CPP/Common/MyVector.cpp
-  ${Z7_ROOT}/CPP/Common/Wildcard.cpp
+  ${Z7_ROOT}/CPP/Common/NewHandler.cpp
   ${Z7_ROOT}/CPP/Common/StdInStream.cpp
   ${Z7_ROOT}/CPP/Common/StdOutStream.cpp
-)
+  ${Z7_ROOT}/CPP/Common/StringConvert.cpp
+  ${Z7_ROOT}/CPP/Common/StringToInt.cpp
+  ${Z7_ROOT}/CPP/Common/UTFConvert.cpp
+  ${Z7_ROOT}/CPP/Common/Wildcard.cpp
 
-set(SRC_WINDOWS
   ${Z7_ROOT}/CPP/Windows/FileDir.cpp
   ${Z7_ROOT}/CPP/Windows/FileFind.cpp
   ${Z7_ROOT}/CPP/Windows/FileIO.cpp
@@ -68,47 +71,32 @@ set(SRC_WINDOWS
   ${Z7_ROOT}/CPP/Windows/Synchronization.cpp
   ${Z7_ROOT}/CPP/Windows/System.cpp
   ${Z7_ROOT}/CPP/Windows/TimeUtils.cpp
-)
 
-set(SRC_COMPRESS
-  ${Z7_ROOT}/CPP/7zip/Compress/CodecExports.cpp
-  ${Z7_ROOT}/CPP/7zip/Compress/CopyCoder.cpp
-  ${Z7_ROOT}/CPP/7zip/Compress/CopyRegister.cpp
-)
-
-set(SRC_C
+  ${Z7_ROOT}/C/7zCrc.c
+  ${Z7_ROOT}/C/7zCrcOpt.c
   ${Z7_ROOT}/C/Alloc.c
   ${Z7_ROOT}/C/CpuArch.c
   ${Z7_ROOT}/C/LzFind.c
-  ${Z7_ROOT}/C/7zCrc.c
-  ${Z7_ROOT}/C/7zCrcOpt.c
   ${Z7_ROOT}/C/Threads.c
 )
 
-add_library(Xr SHARED
-  ${SRC_XR}
-  ${SRC_AR_COMMON}
-  ${SRC_7Z_COMMON}
-  ${SRC_COMMON}
-  ${SRC_WINDOWS}
-  ${SRC_COMPRESS}
-  ${SRC_C}
+# --- Core: everything except the DLL entry points ---------------------------
+# An OBJECT library (not STATIC), so that self-registering objects such as the
+# CRC table initializer in CRC.cpp are never dropped by the linker.
+
+add_library(xr_core OBJECT
+  ${XR_SOURCES}
+  ${Z7_SOURCES}
 )
 
-target_include_directories(Xr PRIVATE
-  ${ROOT}/CPP/7zip/Archive/Xr
+target_include_directories(xr_core PUBLIC
+  ${XR_DIR}
   ${Z7_ROOT}/CPP
-  ${Z7_ROOT}/CPP/include
-  ${Z7_ROOT}/CPP/Common
   ${Z7_ROOT}/CPP/7zip
-  ${Z7_ROOT}/CPP/7zip/Archive
-  ${Z7_ROOT}/CPP/7zip/Common
-  ${Z7_ROOT}/CPP/Windows
-  ${Z7_ROOT}/CPP/Windows/Control
   ${Z7_ROOT}/C
 )
 
-target_compile_definitions(Xr PRIVATE
+target_compile_definitions(xr_core PUBLIC
   _WIN32_WINNT=0x0601
   UNICODE
   _UNICODE
@@ -116,13 +104,42 @@ target_compile_definitions(Xr PRIVATE
 )
 
 if(MSVC)
-  target_compile_options(Xr PRIVATE /W3 /EHsc)
+  target_compile_options(xr_core PUBLIC /utf-8 $<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
+  # New plugin code is held to a stricter standard than the third-party sources.
+  # shortcut: XrHandler.cpp is v0.1.0 code and stays out until the rewrite replaces it.
+  set_source_files_properties(${XR_DIR}/XrRegister.cpp ${XR_DIR}/XrExports.cpp PROPERTIES COMPILE_OPTIONS "/W4;/WX")
 endif()
 
+# --- Plugin DLL -------------------------------------------------------------
+
+if(CMAKE_SIZEOF_VOID_P EQUAL 8)
+  set(XR_DLL_NAME XR_x64)
+else()
+  set(XR_DLL_NAME XR_x86)
+endif()
+configure_file(${XR_DIR}/Xr.rc.in ${CMAKE_BINARY_DIR}/Xr.rc @ONLY)
+
+add_library(Xr SHARED
+  ${XR_DIR}/XrRegister.cpp
+  ${XR_DIR}/XrExports.cpp
+  ${XR_DIR}/Xr.def
+  ${CMAKE_BINARY_DIR}/Xr.rc
+  ${Z7_ROOT}/CPP/7zip/Archive/ArchiveExports.cpp
+)
+target_link_libraries(Xr PRIVATE xr_core)
+target_compile_definitions(Xr PRIVATE
+  XR_VERSION_MAJOR=${PROJECT_VERSION_MAJOR}
+  XR_VERSION_MINOR=${PROJECT_VERSION_MINOR}
+)
+
 set_target_properties(Xr PROPERTIES
-  OUTPUT_NAME "XR_$<IF:$<EQUAL:${CMAKE_SIZEOF_VOID_P},8>,x64,x86>"
+  OUTPUT_NAME ${XR_DLL_NAME}
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 
-# Ensure required 7-Zip exports are present
-target_link_options(Xr PRIVATE "/DEF:${Z7_ROOT}/CPP/7zip/Archive/Archive2.def")
+# --- Tests ------------------------------------------------------------------
+
+if(XR_BUILD_TESTS)
+  enable_testing()
+  add_subdirectory(tests)
+endif()
