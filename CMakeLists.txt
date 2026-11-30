@@ -18,7 +18,14 @@ endif()
 # --- Plugin sources ---------------------------------------------------------
 
 set(XR_SOURCES
+  ${XR_DIR}/XrChunks.cpp
+  ${XR_DIR}/XrFormat.cpp
   ${XR_DIR}/XrHandler.cpp
+  ${XR_DIR}/XrHandlerOut.cpp
+  ${XR_DIR}/XrLanims.cpp
+  ${XR_DIR}/XrSenvironment.cpp
+  ${XR_DIR}/XrShadersXrlc.cpp
+  ${XR_DIR}/XrText.cpp
 )
 
 # --- 7-Zip sources the handler needs ----------------------------------------
@@ -105,9 +112,8 @@ target_compile_definitions(xr_core PUBLIC
 
 if(MSVC)
   target_compile_options(xr_core PUBLIC /utf-8 $<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
-  # New plugin code is held to a stricter standard than the third-party sources.
-  # shortcut: XrHandler.cpp is v0.1.0 code and stays out until the rewrite replaces it.
-  set_source_files_properties(${XR_DIR}/XrRegister.cpp ${XR_DIR}/XrExports.cpp PROPERTIES COMPILE_OPTIONS "/W4;/WX")
+  # Our own code is held to a stricter standard than the third-party sources.
+  set_source_files_properties(${XR_SOURCES} ${XR_DIR}/XrRegister.cpp ${XR_DIR}/XrExports.cpp PROPERTIES COMPILE_OPTIONS "/W4;/WX")
 endif()
 
 # --- Plugin DLL -------------------------------------------------------------

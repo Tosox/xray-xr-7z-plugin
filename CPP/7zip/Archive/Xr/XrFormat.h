@@ -1,0 +1,143 @@
+// XrFormat.h
+// The kinds of .xr files, their entries, and how entries become text and back.
+
+#ifndef ZIP7_INC_XR_FORMAT_H
+#define ZIP7_INC_XR_FORMAT_H
+
+#include "Common/MyBuffer.h"
+#include "Common/MyString.h"
+#include "Common/MyTypes.h"
+#include "Common/MyVector.h"
+
+#include "XrText.h"
+
+namespace NArchive {
+namespace NXr {
+
+// Names are stored in the Windows Cyrillic code page, like the games' text files.
+const unsigned kNameCodePage = 1251;
+
+// Update errors that 7-Zip shows with a message naming the problem.
+const HRESULT k_hres_BadName = HRESULT_FROM_WIN32(ERROR_INVALID_NAME);              // empty name or part
+const HRESULT k_hres_NotInCodePage = HRESULT_FROM_WIN32(ERROR_NO_UNICODE_TRANSLATION);
+const HRESULT k_hres_NameInUse = HRESULT_FROM_WIN32(ERROR_ALREADY_EXISTS);
+const HRESULT k_hres_NameTooLong = HRESULT_FROM_WIN32(ERROR_FILENAME_EXCED_RANGE);
+const HRESULT k_hres_TooLarge = HRESULT_FROM_WIN32(ERROR_FILE_TOO_LARGE);
+const HRESULT k_hres_BadText = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);              // text that doesn't compile
+const HRESULT k_hres_WrongType = HRESULT_FROM_WIN32(ERROR_UNSUPPORTED_TYPE);        // a file that doesn't belong
+const HRESULT k_hres_RawRename = HRESULT_FROM_WIN32(ERROR_NOT_SUPPORTED);           // renaming a .bin entry
+
+enum EKind
+{
+  kKind_ShadersXrlc,
+  kKind_Senvironment,
+  kKind_Lanims,
+  kNumKinds
+};
+
+extern const char * const kTextExtension; // ".ltx"
+extern const char * const kRawExtension;  // ".bin", for records without a text form
+
+// An entry of an opened file. Its record is its bytes in the file: a chunk's payload, or a
+// fixed-size record. 7-Zip shows its name as the path, and its text as the contents.
+struct CEntry
+{
+  AString Name;       // CP1251, '\' separators
+  CByteBuffer Record;
+  CByteBuffer Text;   // empty for raw entries
+  bool Raw;           // shown as <name>.bin with the record's bytes
+
+  CEntry(): Raw(false) {}
+
+  const CByteBuffer &GetData() const { return Raw ? Record : Text; }
+  UString GetPath() const;
+};
+
+// An entry of the file being written, in file order.
+struct CNewEntry
+{
+  AString Name;
+  bool Kept;          // Record holds the entry's bytes from the opened file, written as they are
+  bool Raw;           // Record holds bytes from a .bin file
+  CByteBuffer Record;
+  CByteBuffer Text;   // otherwise: text to compile
+
+  CNewEntry(): Kept(false), Raw(false) {}
+};
+
+// Why Build() failed: the entry at fault (or -1) and a message such as "line 3: ...".
+struct CBuildError
+{
+  int Index;
+  AString Message;
+
+  CBuildError(): Index(-1) {}
+  HRESULT Set(unsigned index, const AString &message, HRESULT res = k_hres_BadText)
+  {
+    Index = (int)index;
+    Message = message;
+    return res;
+  }
+};
+
+struct CFormat
+{
+  const char *Name;                  // shown in 7-Zip
+  const char * const *Sections;      // the main sections of its text files, NULL-terminated
+  unsigned MaxNameLen;               // in bytes; 0 if names have no limit
+
+  // The quick check on the start of a file, for IsArc: a k_IsArc_Res_ value.
+  UInt32 (*CheckStart)(const Byte *p, size_t size);
+  // Reads a whole file. Fails unless Build() would write the same bytes from the entries.
+  bool (*Open)(const Byte *p, size_t size, CObjectVector<CEntry> &entries);
+  // Writes (entries). (oldFile) is the file being updated, or NULL for a new one.
+  HRESULT (*Build)(const CObjectVector<CNewEntry> &entries, const CByteBuffer *oldFile, CByteBuffer &file,
+      CBuildError &error);
+};
+
+const CFormat &GetFormat(EKind kind);
+
+// For IsArc: the best result of the kinds' CheckStart().
+UInt32 CheckFileStart(const Byte *p, size_t size);
+
+// Recognizes a whole file and reads its entries.
+bool OpenFile(const Byte *p, size_t size, EKind &kind, CObjectVector<CEntry> &entries);
+
+// The kind whose main section is the first section of (text), or false.
+bool FindKindOfText(const Byte *text, size_t size, EKind &kind);
+
+/*
+  Parses the bytes of a text file. Text in CP1251 is read as it is; text with a UTF-8 BOM (as
+  Notepad can save it) is converted to CP1251 first, and fails on characters CP1251 lacks.
+*/
+bool ParseTextFile(const Byte *p, size_t size, CText &text, AString &error);
+
+/*
+  Converts a path from an update callback to an entry name and an extension (".ltx" or ".bin",
+  lowercase): CP1251, '\' separators, no leading or trailing separators. Fails with
+  k_hres_BadName for an empty name or part, k_hres_NotInCodePage for characters CP1251 lacks
+  (also those Windows would silently replace), and k_hres_WrongType for other extensions.
+*/
+HRESULT PathToEntryName(const UString &path, AString &name, AString &extension);
+
+// --- Kinds whose entries are independent records -----------------------------------------
+
+struct CRecordFormat
+{
+  // Splits a whole file into records; fails unless Join() would write the same bytes.
+  bool (*Split)(const Byte *p, size_t size, CObjectVector<CByteBuffer> &records);
+  void (*Join)(const CObjectVector<CByteBuffer> &records, CByteBuffer &file);
+  bool (*GetName)(const Byte *record, size_t size, AString &name);
+  // Fails for records that have no text form; they are shown as they are.
+  bool (*ToText)(const Byte *record, size_t size, CTextWriter &text);
+  bool (*FromText)(const AString &name, const CText &text, CByteBuffer &record, AString &error);
+};
+
+bool OpenRecords(const CRecordFormat &format, const Byte *p, size_t size, CObjectVector<CEntry> &entries);
+HRESULT BuildRecords(const CRecordFormat &format, const CObjectVector<CNewEntry> &entries, CByteBuffer &file,
+    CBuildError &error);
+
+} // namespace NXr
+} // namespace NArchive
+
+#endif

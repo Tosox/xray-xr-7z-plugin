@@ -1,61 +1,42 @@
-#pragma once
+// XrHandler.h
 
-#include "Common/MyBuffer.h"
+#ifndef ZIP7_INC_XR_HANDLER_H
+#define ZIP7_INC_XR_HANDLER_H
+
 #include "Common/MyCom.h"
-#include "Common/MyString.h"
-#include "Common/MyTypes.h"
 
-#include "Archive/IArchive.h"
-#include <string>
-#include <vector>
+#include "7zip/Archive/IArchive.h"
+
+#include "XrFormat.h"
 
 namespace NArchive {
 namespace NXr {
 
-struct CItem
-{
-    bool IsDir = false;
-    UString Path;
-    UInt64 Offset = 0;
-    UInt64 Size = 0;
-    UInt64 PackSize = 0;
-    UInt32 Crc = 0;
-    bool IsVirtual = false;
-    std::vector<Byte> Data;
-    // Original bytes for virtual items; used as write templates when recompiling LTX edits.
-    std::vector<Byte> SourceBytes;
-};
+// .xr files are a few MiB; anything much larger isn't one.
+const UInt64 kMaxFileSize = (UInt64)1 << 28;
 
-Z7_CLASS_IMP_CHandler_IInArchive_2(ISetProperties, IOutArchive)
+// A text file added to an .xr file; larger ones are certainly a mistake.
+const UInt64 kMaxTextSize = (UInt64)1 << 24;
 
-private:
-    enum class EMode
-    {
-        Ltx,
-        Bin
-    };
+Z7_CLASS_IMP_CHandler_IInArchive_2(
+    ISetProperties,
+    IOutArchive
+)
+  bool _isOpen;
+  EKind _kind;
+  UInt64 _phySize;
+  CByteBuffer _file; // what was opened: an update keeps some of its values
+  CObjectVector<CEntry> _entries;
 
-    enum class EFormatKind
-    {
-        Unknown,
-        Shaders,
-        Lanims,
-        Particles,
-        SoundEnvironment,
-        ShadersXrlc,
-        GameMtl
-    };
+public:
+  CHandler(): _isOpen(false), _kind(kKind_ShadersXrlc), _phySize(0) {}
 
-    CMyComPtr<IInStream> _stream;
-    UInt64 _phySize = 0;
-    CObjectVector<CItem> _items;
-    EMode _mode = EMode::Ltx;
-    EFormatKind _formatKind = EFormatKind::Unknown;
-    std::string _formatName = "XR";
-
-    HRESULT Parse();
-
+  // Why the last update failed, for text that doesn't compile: "name.ltx: line 3: ...".
+  // 7-Zip itself shows only the HRESULT; the tests read this.
+  AString LastError;
 };
 
 } // namespace NXr
 } // namespace NArchive
+
+#endif

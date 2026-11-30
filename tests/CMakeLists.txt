@@ -10,8 +10,13 @@ set(BUILD_GMOCK OFF CACHE BOOL "" FORCE)
 FetchContent_MakeAvailable(googletest)
 
 add_executable(xr_tests
+  FormatTest.cpp
+  HandlerTest.cpp
   InitGuid.cpp
+  RealFilesTest.cpp
   SmokeTest.cpp
+  TextTest.cpp
+  ${Z7_ROOT}/CPP/7zip/Common/FileStreams.cpp
 )
 
 target_link_libraries(xr_tests PRIVATE xr_core GTest::gtest_main)
