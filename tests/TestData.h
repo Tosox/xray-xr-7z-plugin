@@ -149,6 +149,126 @@ inline CBytes LanimsFile(const std::vector<CBytes> &records, UInt16 version = 1)
   return out;
 }
 
+// --- gamemtl.xr: chunk 0x1000 = UInt16 1, 0x1001 = next material and pair IDs, 0x1002 =
+// materials 0..n, 0x1003 = pairs 0..n
+
+struct CTestMaterial
+{
+  UInt32 Id = 0;
+  std::string Name;
+  bool HasDesc = true;
+  std::string Desc;
+  UInt32 Flags = 0;
+  float Physics[5] = { 1, 2, 3, 4, 5 };
+  float Factors[4] = { 0.5f, 1, 0, 0.25f };
+  // shoot_factor_mp (0x1008), flotation (0x1004), injurious (0x1006), density (0x1007)
+  bool HasOptional[4] = { true, true, true, true };
+  float Optional[4] = { 0.75f, 1, 0, 100 };
+};
+
+inline CBytes MaterialRecord(const CTestMaterial &m)
+{
+  static const UInt32 kOptionalIds[4] = { 0x1008, 0x1004, 0x1006, 0x1007 };
+  CBytes main;
+  PutU32(main, m.Id);
+  PutStringZ(main, m.Name);
+  CBytes out;
+  PutChunk(out, 0x1000, main);
+  if (m.HasDesc)
+  {
+    CBytes desc;
+    PutStringZ(desc, m.Desc);
+    PutChunk(out, 0x1005, desc);
+  }
+  CBytes flags, physics, factors;
+  PutU32(flags, m.Flags);
+  for (float f : m.Physics)
+    PutF32(physics, f);
+  for (float f : m.Factors)
+    PutF32(factors, f);
+  PutChunk(out, 0x1001, flags);
+  PutChunk(out, 0x1002, physics);
+  PutChunk(out, 0x1003, factors);
+  for (int i = 0; i < 4; i++)
+  {
+    if (!m.HasOptional[i])
+      continue;
+    CBytes value;
+    PutF32(value, m.Optional[i]);
+    PutChunk(out, kOptionalIds[i], value);
+  }
+  return out;
+}
+
+inline CTestMaterial TestMaterial(UInt32 id, const std::string &name)
+{
+  CTestMaterial m;
+  m.Id = id;
+  m.Name = name;
+  return m;
+}
+
+struct CTestPair
+{
+  UInt32 Material0 = 0;
+  UInt32 Material1 = 0;
+  UInt32 Id = 0;
+  UInt32 Parent = 0xFFFFFFFF;
+  UInt32 OwnProps = 0xFFFFFFFF;
+  std::string Breaking, Step, CollideSounds, CollideParticles, CollideMarks;
+};
+
+inline CBytes PairRecord(const CTestPair &p)
+{
+  CBytes main, breaking, step, collide;
+  PutU32(main, p.Material0);
+  PutU32(main, p.Material1);
+  PutU32(main, p.Id);
+  PutU32(main, p.Parent);
+  PutU32(main, p.OwnProps);
+  PutStringZ(breaking, p.Breaking);
+  PutStringZ(step, p.Step);
+  PutStringZ(collide, p.CollideSounds);
+  PutStringZ(collide, p.CollideParticles);
+  PutStringZ(collide, p.CollideMarks);
+  CBytes out;
+  PutChunk(out, 0x1000, main);
+  PutChunk(out, 0x1002, breaking);
+  PutChunk(out, 0x1003, step);
+  PutChunk(out, 0x1005, collide);
+  return out;
+}
+
+inline CTestPair TestPair(UInt32 id, UInt32 material0, UInt32 material1, UInt32 parent = 0xFFFFFFFF)
+{
+  CTestPair p;
+  p.Id = id;
+  p.Material0 = material0;
+  p.Material1 = material1;
+  p.Parent = parent;
+  return p;
+}
+
+inline CBytes GameMtlFile(const std::vector<CTestMaterial> &materials, const std::vector<CTestPair> &pairs,
+    UInt32 nextMaterialId, UInt32 nextPairId)
+{
+  CBytes version, autoInc;
+  PutU16(version, 1);
+  PutU32(autoInc, nextMaterialId);
+  PutU32(autoInc, nextPairId);
+  std::vector<CBytes> materialRecords, pairRecords;
+  for (const CTestMaterial &m : materials)
+    materialRecords.push_back(MaterialRecord(m));
+  for (const CTestPair &p : pairs)
+    pairRecords.push_back(PairRecord(p));
+  CBytes out;
+  PutChunk(out, 0x1000, version);
+  PutChunk(out, 0x1001, autoInc);
+  PutChunk(out, 0x1002, NumberedChunks(materialRecords));
+  PutChunk(out, 0x1003, NumberedChunks(pairRecords));
+  return out;
+}
+
 // An IInStream over a byte vector that must outlive it.
 inline CMyComPtr<IInStream> MakeInStream(const CBytes &bytes)
 {

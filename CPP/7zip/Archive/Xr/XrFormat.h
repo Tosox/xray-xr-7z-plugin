@@ -32,6 +32,7 @@ enum EKind
   kKind_ShadersXrlc,
   kKind_Senvironment,
   kKind_Lanims,
+  kKind_GameMtl,
   kNumKinds
 };
 

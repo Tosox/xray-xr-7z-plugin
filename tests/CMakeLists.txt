@@ -11,6 +11,7 @@ FetchContent_MakeAvailable(googletest)
 
 add_executable(xr_tests
   FormatTest.cpp
+  GameMtlTest.cpp
   HandlerTest.cpp
   InitGuid.cpp
   RealFilesTest.cpp

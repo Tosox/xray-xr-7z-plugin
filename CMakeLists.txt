@@ -20,6 +20,7 @@ endif()
 set(XR_SOURCES
   ${XR_DIR}/XrChunks.cpp
   ${XR_DIR}/XrFormat.cpp
+  ${XR_DIR}/XrGameMtl.cpp
   ${XR_DIR}/XrHandler.cpp
   ${XR_DIR}/XrHandlerOut.cpp
   ${XR_DIR}/XrLanims.cpp

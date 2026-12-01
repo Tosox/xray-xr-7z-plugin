@@ -18,12 +18,14 @@ namespace NXr {
 extern const CFormat k_Format_ShadersXrlc;
 extern const CFormat k_Format_Senvironment;
 extern const CFormat k_Format_Lanims;
+extern const CFormat k_Format_GameMtl;
 
 static const CFormat * const kFormats[kNumKinds] =
 {
   &k_Format_ShadersXrlc,
   &k_Format_Senvironment,
-  &k_Format_Lanims
+  &k_Format_Lanims,
+  &k_Format_GameMtl
 };
 
 const CFormat &GetFormat(EKind kind)

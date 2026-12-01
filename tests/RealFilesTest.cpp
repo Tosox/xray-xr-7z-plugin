@@ -101,7 +101,8 @@ bool IsSupportedKindName(const FString &path)
 {
   UString name = fs2us(path);
   name.MakeLower_Ascii();
-  return name.Find(L"lanims") >= 0 || name.Find(L"senvironment") >= 0 || name.Find(L"shaders_xrlc") >= 0;
+  return name.Find(L"lanims") >= 0 || name.Find(L"senvironment") >= 0 || name.Find(L"shaders_xrlc") >= 0
+      || name.Find(L"gamemtl") >= 0;
 }
 
 class RealFiles : public testing::Test
@@ -113,7 +114,7 @@ protected:
       if (IsSupportedKindName(path))
         Files.push_back(path);
     if (Files.empty())
-      GTEST_SKIP() << "XR_TEST_FILES is not set or has no lanims, senvironment or shaders_xrlc files";
+      GTEST_SKIP() << "XR_TEST_FILES is not set or has no files of the kinds read so far";
   }
 
   std::vector<FString> Files;
