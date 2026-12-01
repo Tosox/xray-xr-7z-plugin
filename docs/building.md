@@ -41,6 +41,8 @@
   $env:XR_TEST_FILES = "C:\Games\STALKER\unpacked;C:\Software\X-Ray CoP SDK\editors\gamedata"
   ctest --test-dir _build/x64 -C Release --output-on-failure
   ```
+- To check that installed games load the `.xr` files the plugin writes, see
+  [`tests/game`](../tests/game/README.md).
 
 ## Layout
 
@@ -52,5 +54,5 @@
   - `XrGameMtl.cpp`, `XrShaders.cpp`, `XrLanims.cpp`, `XrSenvironment.cpp`, `XrShadersXrlc.cpp` - the other kinds
   - `XrRegister.cpp`, `XrExports.cpp` - format registration, DLL exports and the options for the fork's dialog
 - `docs/xr-format.md` - description of the file formats
-- `tests` - unit tests (GoogleTest)
+- `tests` - unit tests (GoogleTest); `tests/game` - tests against installed games
 - `third_party/7zip` - upstream 7‑Zip sources

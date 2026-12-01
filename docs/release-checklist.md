@@ -8,6 +8,8 @@ come first; the rest are checks in 7-Zip that no test covers.
 - [ ] CI is green on `master` (x64 and Win32 builds, `ctest`).
 - [ ] `ctest` passes locally with `XR_TEST_FILES` set to real `.xr` files of every kind, ideally
       from several games (see [building.md](building.md#tests)).
+- [ ] `tests\game\Test-XrFiles.ps1 -Game all` passes in every game you have
+      (see [`tests/game`](../tests/game/README.md)).
 
 ## 2. In 7-Zip
 
@@ -31,9 +33,6 @@ Use a portable 7-Zip with the built `XR_x64.dll` in its `Formats` folder, next t
 - [ ] Stock only: another "Number of CPU threads" or compression level gives no error.
 - [ ] Fork only: compression level, CPU threads, both memory rows and Split to volumes are greyed
       out, and there is no **Format options...** button.
-
-**In the games**
-- [ ] An edited `gamemtl.xr`, `particles.xr` and `lanims.xr` in `gamedata` load in a game.
 
 ## 3. Release
 
