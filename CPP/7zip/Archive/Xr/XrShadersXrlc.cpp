@@ -195,6 +195,12 @@ static bool FromText(const AString &name, const CText &text, CByteBuffer &record
   writer.WriteFloat(ambient);
   writer.WriteFloat(density);
   writer.CopyTo(record);
+  // Files are recognized by plausible records only, so others wouldn't open again.
+  if (!IsPlausibleRecord(record))
+  {
+    error = "the numbers must be finite and at most 1e6, and the flags at most 0xFF";
+    return false;
+  }
   return true;
 }
 

@@ -113,6 +113,19 @@ TEST(ShadersXrlc, NamesAndPaddingMustFit)
   EXPECT_STREQ(error, "name_padding doesn't fit after the name");
 }
 
+TEST(ShadersXrlc, RefusesValuesThatWouldntOpenAgain)
+{
+  for (const char *values : { "flags = 0x100\nvert_translucency = 0\nvert_ambient = 0\nlm_density = 1\n",
+           "flags =\nvert_translucency = nan\nvert_ambient = 0\nlm_density = 1\n",
+           "flags =\nvert_translucency = 0\nvert_ambient = 0x7F800000\nlm_density = 1\n",
+           "flags =\nvert_translucency = 0\nvert_ambient = 0\nlm_density = 2e6\n" })
+  {
+    AString error;
+    EXPECT_TRUE(Compile(kKind_ShadersXrlc, "a", std::string("[shader_xrlc]\n") + values, &error).empty()) << values;
+    EXPECT_STREQ(error, "the numbers must be finite and at most 1e6, and the flags at most 0xFF");
+  }
+}
+
 TEST(ShadersXrlc, RecognizedOnlyByPlausibleRecords)
 {
   const CBytes good = XrlcFile({ XrlcRecord("a", 1, 0, 0, 1), XrlcRecord("b", 0x3F, 1, 1, 0.5f) });
