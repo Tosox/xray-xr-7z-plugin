@@ -905,7 +905,7 @@ static const char * const kMainSections[] = { kBlenderSection, kConstantSection,
 extern const CFormat k_Format_Shaders;
 const CFormat k_Format_Shaders =
 {
-  "shaders", kMainSections, 0,
+  "shaders", kMainSections, kLtxExtensions, 0,
   CheckStart, Open, Build
 };
 

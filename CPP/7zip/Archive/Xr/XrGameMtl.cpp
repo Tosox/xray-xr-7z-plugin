@@ -807,7 +807,7 @@ static const char * const kMainSections[] = { kMaterialSection, kPairSection, NU
 extern const CFormat k_Format_GameMtl;
 const CFormat k_Format_GameMtl =
 {
-  "gamemtl", kMainSections, 0,
+  "gamemtl", kMainSections, kLtxExtensions, 0,
   CheckStart, Open, Build
 };
 

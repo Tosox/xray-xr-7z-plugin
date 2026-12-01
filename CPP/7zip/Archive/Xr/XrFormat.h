@@ -34,22 +34,27 @@ enum EKind
   kKind_Lanims,
   kKind_GameMtl,
   kKind_Shaders,
+  kKind_Particles,
   kNumKinds
 };
 
-extern const char * const kTextExtension; // ".ltx"
+extern const char * const kTextExtension; // ".ltx", of most kinds' text
 extern const char * const kRawExtension;  // ".bin", for records without a text form
+extern const char * const kLtxExtensions[]; // { kTextExtension, NULL }
 
 // An entry of an opened file. Its record is its bytes in the file: a chunk's payload, or a
 // fixed-size record. 7-Zip shows its name as the path, and its text as the contents.
 struct CEntry
 {
   AString Name;       // CP1251, '\' separators
+  AString Extension;  // of its text: ".ltx", or ".pe" and ".pg" for particles
   CByteBuffer Record;
   CByteBuffer Text;   // empty for raw entries
-  bool Raw;           // shown as <name>.bin with the record's bytes
+  // Shown with the record's bytes as <name>.bin, or <name>.pe.bin and so on for kinds whose
+  // text extension says what the entry is.
+  bool Raw;
 
-  CEntry(): Raw(false) {}
+  CEntry(): Extension(kTextExtension), Raw(false) {}
 
   const CByteBuffer &GetData() const { return Raw ? Record : Text; }
   UString GetPath() const;
@@ -59,6 +64,7 @@ struct CEntry
 struct CNewEntry
 {
   AString Name;
+  AString Extension;  // of its text, as CEntry::Extension, also for raw entries
   bool Kept;          // Record holds the entry's bytes from the opened file, written as they are
   bool Raw;           // Record holds bytes from a .bin file
   CByteBuffer Record;
@@ -67,7 +73,7 @@ struct CNewEntry
   // records have unused bytes take them from here, so that unchanged values stay the same.
   CByteBuffer Template;
 
-  CNewEntry(): Kept(false), Raw(false) {}
+  CNewEntry(): Extension(kTextExtension), Kept(false), Raw(false) {}
 };
 
 // Why Build() failed: the entry at fault (or -1) and a message such as "line 3: ...".
@@ -89,6 +95,7 @@ struct CFormat
 {
   const char *Name;                  // shown in 7-Zip
   const char * const *Sections;      // the main sections of its text files, NULL-terminated
+  const char * const *Extensions;    // of its text files, NULL-terminated
   unsigned MaxNameLen;               // in bytes; 0 if names have no limit
 
   // The quick check on the start of a file, for IsArc: a k_IsArc_Res_ value.
@@ -118,12 +125,16 @@ bool FindKindOfText(const Byte *text, size_t size, EKind &kind);
 bool ParseTextFile(const Byte *p, size_t size, CText &text, AString &error);
 
 /*
-  Converts a path from an update callback to an entry name and an extension (".ltx" or ".bin",
-  lowercase): CP1251, '\' separators, no leading or trailing separators. Fails with
-  k_hres_BadName for an empty name or part, k_hres_NotInCodePage for characters CP1251 lacks
-  (also those Windows would silently replace), and k_hres_WrongType for other extensions.
+  Converts a path from an update callback to an entry name, the extension of its text (".ltx",
+  ".pe" or ".pg", lowercase), and whether it's raw (".bin", ".pe.bin", ".pg.bin"): CP1251, '\'
+  separators, no leading or trailing separators. Fails with k_hres_BadName for an empty name or
+  part, k_hres_NotInCodePage for characters CP1251 lacks (also those Windows would silently
+  replace), and k_hres_WrongType for other extensions.
 */
-HRESULT PathToEntryName(const UString &path, AString &name, AString &extension);
+HRESULT PathToEntryName(const UString &path, AString &name, AString &extension, bool &raw);
+
+// Whether (format) has text files with (extension).
+bool HasExtension(const CFormat &format, const AString &extension);
 
 // --- Kinds whose entries are independent records -----------------------------------------
 

@@ -20,6 +20,7 @@ extern const CFormat k_Format_Senvironment;
 extern const CFormat k_Format_Lanims;
 extern const CFormat k_Format_GameMtl;
 extern const CFormat k_Format_Shaders;
+extern const CFormat k_Format_Particles;
 
 static const CFormat * const kFormats[kNumKinds] =
 {
@@ -27,7 +28,8 @@ static const CFormat * const kFormats[kNumKinds] =
   &k_Format_Senvironment,
   &k_Format_Lanims,
   &k_Format_GameMtl,
-  &k_Format_Shaders
+  &k_Format_Shaders,
+  &k_Format_Particles
 };
 
 const CFormat &GetFormat(EKind kind)
@@ -37,11 +39,15 @@ const CFormat &GetFormat(EKind kind)
 
 const char * const kTextExtension = ".ltx";
 const char * const kRawExtension = ".bin";
+const char * const kLtxExtensions[] = { ".ltx", NULL };
 
 UString CEntry::GetPath() const
 {
   AString name = Name;
-  name += Raw ? kRawExtension : kTextExtension;
+  if (!Raw || Extension != kTextExtension)
+    name += Extension;
+  if (Raw)
+    name += kRawExtension;
   UString path = MultiByteToUnicodeString(name, kNameCodePage);
   path.Replace(L'\\', L'/');
   return NItemName::GetOsPath(path);
@@ -122,7 +128,25 @@ static bool IsSeparator(wchar_t c)
   return c == L'\\' || c == L'/';
 }
 
-HRESULT PathToEntryName(const UString &path, AString &name, AString &extension)
+// The extensions of entries, raw ones first, so that the longest one matches.
+static const char * const kPathExtensions[][2] =
+{
+  // path ending, text extension
+  { ".pe.bin", ".pe" },
+  { ".pg.bin", ".pg" },
+  { ".bin", ".ltx" },
+  { ".ltx", ".ltx" },
+  { ".pe", ".pe" },
+  { ".pg", ".pg" }
+};
+
+static bool EndsWithNoCase(const UString &s, const char *end)
+{
+  const unsigned len = MyStringLen(end);
+  return s.Len() >= len && StringsAreEqualNoCase_Ascii(s.RightPtr(len), end);
+}
+
+HRESULT PathToEntryName(const UString &path, AString &name, AString &extension, bool &raw)
 {
   UString s = path;
   s.Replace(L'/', L'\\');
@@ -133,18 +157,15 @@ HRESULT PathToEntryName(const UString &path, AString &name, AString &extension)
     start++;
   s.DeleteFrontal(start);
 
-  const int dot = s.ReverseFind_Dot();
-  const int slash = s.ReverseFind(L'\\');
-  if (dot < 0 || dot < slash)
+  unsigned i;
+  for (i = 0; i < Z7_ARRAY_SIZE(kPathExtensions); i++)
+    if (EndsWithNoCase(s, kPathExtensions[i][0]))
+      break;
+  if (i == Z7_ARRAY_SIZE(kPathExtensions))
     return k_hres_WrongType;
-  UString ext = s.Ptr((unsigned)dot);
-  if (ext.IsEqualTo_Ascii_NoCase(kTextExtension))
-    extension = kTextExtension;
-  else if (ext.IsEqualTo_Ascii_NoCase(kRawExtension))
-    extension = kRawExtension;
-  else
-    return k_hres_WrongType;
-  s.DeleteFrom((unsigned)dot);
+  extension = kPathExtensions[i][1];
+  raw = (i < 3);
+  s.DeleteFrom(s.Len() - MyStringLen(kPathExtensions[i][0]));
 
   if (s.IsEmpty() || s.Back() == L'\\' || s.Find(L"\\\\") >= 0)
     return k_hres_BadName;
@@ -156,6 +177,14 @@ HRESULT PathToEntryName(const UString &path, AString &name, AString &extension)
   if (defaultCharUsed || MultiByteToUnicodeString(name, kNameCodePage) != s)
     return k_hres_NotInCodePage;
   return S_OK;
+}
+
+bool HasExtension(const CFormat &format, const AString &extension)
+{
+  for (const char * const *e = format.Extensions; *e; e++)
+    if (extension == *e)
+      return true;
+  return false;
 }
 
 // --- Kinds whose entries are independent records -----------------------------------------

@@ -14,6 +14,7 @@ add_executable(xr_tests
   GameMtlTest.cpp
   HandlerTest.cpp
   InitGuid.cpp
+  ParticlesTest.cpp
   RealFilesTest.cpp
   ShadersTest.cpp
   SmokeTest.cpp

@@ -296,20 +296,30 @@ TEST(Kinds, OtherFilesAreNotRecognized)
 TEST(PathNames, ExtensionDecidesTheForm)
 {
   AString name, ext;
-  EXPECT_EQ(PathToEntryName(UString(L"flora/leaf.LTX"), name, ext), S_OK);
+  bool raw = true;
+  EXPECT_EQ(PathToEntryName(UString(L"flora/leaf.LTX"), name, ext, raw), S_OK);
   EXPECT_STREQ(name, "flora\\leaf");
   EXPECT_STREQ(ext, ".ltx");
-  EXPECT_EQ(PathToEntryName(UString(L"\\a.b.bin"), name, ext), S_OK);
+  EXPECT_FALSE(raw);
+  EXPECT_EQ(PathToEntryName(UString(L"\\a.b.bin"), name, ext, raw), S_OK);
   EXPECT_STREQ(name, "a.b");
-  EXPECT_STREQ(ext, ".bin");
-  EXPECT_EQ(PathToEntryName(UString(L"\x043B\x0435\x0441.ltx"), name, ext), S_OK);
+  EXPECT_STREQ(ext, ".ltx");
+  EXPECT_TRUE(raw);
+  EXPECT_EQ(PathToEntryName(UString(L"fx\\smoke.Pe.bin"), name, ext, raw), S_OK);
+  EXPECT_STREQ(name, "fx\\smoke");
+  EXPECT_STREQ(ext, ".pe");
+  EXPECT_TRUE(raw);
+  EXPECT_EQ(PathToEntryName(UString(L"fx\\smoke.pg"), name, ext, raw), S_OK);
+  EXPECT_STREQ(ext, ".pg");
+  EXPECT_FALSE(raw);
+  EXPECT_EQ(PathToEntryName(UString(L"\x043B\x0435\x0441.ltx"), name, ext, raw), S_OK);
   EXPECT_STREQ(name, "\xEB\xE5\xF1");
 
-  EXPECT_EQ(PathToEntryName(UString(L"a.txt"), name, ext), k_hres_WrongType);
-  EXPECT_EQ(PathToEntryName(UString(L"folder.ltx\\a"), name, ext), k_hres_WrongType);
-  EXPECT_EQ(PathToEntryName(UString(L".ltx"), name, ext), k_hres_BadName);
-  EXPECT_EQ(PathToEntryName(UString(L"a\\\\b.ltx"), name, ext), k_hres_BadName);
-  EXPECT_EQ(PathToEntryName(UString(L"\x00FC.ltx"), name, ext), k_hres_NotInCodePage);
+  EXPECT_EQ(PathToEntryName(UString(L"a.txt"), name, ext, raw), k_hres_WrongType);
+  EXPECT_EQ(PathToEntryName(UString(L"folder.ltx\\a"), name, ext, raw), k_hres_WrongType);
+  EXPECT_EQ(PathToEntryName(UString(L".ltx"), name, ext, raw), k_hres_BadName);
+  EXPECT_EQ(PathToEntryName(UString(L"a\\\\b.ltx"), name, ext, raw), k_hres_BadName);
+  EXPECT_EQ(PathToEntryName(UString(L"\x00FC.ltx"), name, ext, raw), k_hres_NotInCodePage);
 }
 
 } // namespace

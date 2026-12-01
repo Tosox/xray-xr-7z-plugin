@@ -110,19 +110,23 @@ struct CUpdateItem
   bool Renamed;
   UString Path;       // for errors
   AString Name;
-  AString Extension;  // kTextExtension or kRawExtension
+  AString Extension;  // of its text, see CEntry::Extension
+  bool Raw;           // a .bin file
   CByteBuffer Data;   // new contents
 
-  CUpdateItem(): IndexInArc(-1), NewData(false), Renamed(false) {}
+  CUpdateItem(): IndexInArc(-1), NewData(false), Renamed(false), Raw(false) {}
 };
 
-// Names the engine would mix up: it compares them ignoring ASCII case.
+// Names the engine would mix up: it compares them ignoring ASCII case. Particle effects and
+// groups have names of their own.
 static bool HasDuplicateNames(const CObjectVector<CUpdateItem> &items)
 {
   std::vector<std::string> names;
   FOR_VECTOR (i, items)
   {
     AString name = items[i].Name;
+    name += '|';
+    name += items[i].Extension;
     name.MakeLower_Ascii();
     names.push_back(name.Ptr());
   }
@@ -159,7 +163,8 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
     {
       const CEntry &entry = _entries[indexInArc];
       ui.Name = entry.Name;
-      ui.Extension = entry.Raw ? kRawExtension : kTextExtension;
+      ui.Extension = entry.Extension;
+      ui.Raw = entry.Raw;
       ui.Path = entry.GetPath();
     }
     else
@@ -170,7 +175,7 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
       // Folders come from the names of the entries in them.
       if (isDir)
         continue;
-      RINOK(PathToEntryName(ui.Path, ui.Name, ui.Extension))
+      RINOK(PathToEntryName(ui.Path, ui.Name, ui.Extension, ui.Raw))
       ui.Renamed = inArc;
     }
 
@@ -178,7 +183,7 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
     {
       RINOK(ReadNewData(callback, i, ui.Data))
       // A new .xr file gets the kind of the first text file.
-      if (!kindKnown && ui.Extension == kTextExtension && FindKindOfText(ui.Data, ui.Data.Size(), kind))
+      if (!kindKnown && !ui.Raw && FindKindOfText(ui.Data, ui.Data.Size(), kind))
         kindKnown = true;
     }
     items.Add(ui);
@@ -193,13 +198,16 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
     const CUpdateItem &ui = items[k];
     CNewEntry &ne = newEntries.AddNew();
     ne.Name = ui.Name;
+    ne.Extension = ui.Extension;
+    if (!HasExtension(format, ui.Extension))
+      return k_hres_WrongType;
     if (format.MaxNameLen != 0 && ui.Name.Len() > format.MaxNameLen)
       return k_hres_NameTooLong;
 
     if (!ui.NewData)
     {
       const CEntry &entry = _entries[(unsigned)ui.IndexInArc];
-      if (ui.Renamed && ui.Extension != (entry.Raw ? kRawExtension : kTextExtension))
+      if (ui.Renamed && (ui.Extension != entry.Extension || ui.Raw != entry.Raw))
         return k_hres_WrongType;
       // A raw record keeps its name inside bytes the plugin doesn't understand.
       if (!ui.Renamed || (entry.Raw && ui.Name == entry.Name))
@@ -217,7 +225,7 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
       continue;
     }
 
-    if (ui.Extension == kRawExtension)
+    if (ui.Raw)
     {
       ne.Raw = true;
       ne.Record = ui.Data;

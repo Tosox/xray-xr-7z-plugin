@@ -24,6 +24,8 @@ set(XR_SOURCES
   ${XR_DIR}/XrHandler.cpp
   ${XR_DIR}/XrHandlerOut.cpp
   ${XR_DIR}/XrLanims.cpp
+  ${XR_DIR}/XrParticleActions.cpp
+  ${XR_DIR}/XrParticles.cpp
   ${XR_DIR}/XrSenvironment.cpp
   ${XR_DIR}/XrShaders.cpp
   ${XR_DIR}/XrShadersXrlc.cpp

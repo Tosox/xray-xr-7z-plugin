@@ -233,7 +233,7 @@ static const char * const kMainSections[] = { kSection, NULL };
 extern const CFormat k_Format_Lanims;
 const CFormat k_Format_Lanims =
 {
-  "lanims", kMainSections, 0,
+  "lanims", kMainSections, kLtxExtensions, 0,
   CheckStart, Open, Build
 };
 

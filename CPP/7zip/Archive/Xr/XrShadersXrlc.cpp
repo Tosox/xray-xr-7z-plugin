@@ -216,7 +216,7 @@ static const char * const kMainSections[] = { kSection, NULL };
 extern const CFormat k_Format_ShadersXrlc;
 const CFormat k_Format_ShadersXrlc =
 {
-  "shaders_xrlc", kMainSections, kNameSize - 1,
+  "shaders_xrlc", kMainSections, kLtxExtensions, kNameSize - 1,
   CheckStart, Open, Build
 };
 

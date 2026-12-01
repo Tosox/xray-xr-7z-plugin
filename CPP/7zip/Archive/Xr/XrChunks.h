@@ -39,6 +39,13 @@ class CByteReader
 public:
   CByteReader(const Byte *p, size_t size): _p(p), _size(size), _pos(0) {}
 
+  bool ReadByte(Byte &value)
+  {
+    if (GetRemaining() < 1)
+      return false;
+    value = _p[_pos++];
+    return true;
+  }
   bool ReadUInt16(UInt16 &value);
   bool ReadUInt32(UInt32 &value);
   bool ReadFloat(float &value);

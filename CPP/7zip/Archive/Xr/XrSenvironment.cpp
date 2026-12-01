@@ -173,7 +173,7 @@ static const char * const kMainSections[] = { kSection, NULL };
 extern const CFormat k_Format_Senvironment;
 const CFormat k_Format_Senvironment =
 {
-  "senvironment", kMainSections, 0,
+  "senvironment", kMainSections, kLtxExtensions, 0,
   CheckStart, Open, Build
 };
 

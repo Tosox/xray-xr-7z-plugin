@@ -378,6 +378,113 @@ inline CBytes ShadersFile(const std::vector<CBytes> &constants, const std::vecto
   return out;
 }
 
+// --- particles.xr: chunk 1 = UInt16 1, 3 = effects 0..n, 4 = groups 0..n
+
+// Editor actions: Kill Old (age limit, kill less than), then Move.
+inline CBytes KillOldAndMoveActions(float ageLimit, UInt32 killOldFlags = 1)
+{
+  CBytes out;
+  PutU32(out, 2);
+  PutU32(out, 10);
+  PutU32(out, 1);
+  PutStringZ(out, "killold");
+  PutU32(out, killOldFlags);
+  PutF32(out, ageLimit);
+  out.push_back(0);
+  PutU32(out, 12);
+  PutU32(out, 1);
+  PutStringZ(out, "move");
+  PutU32(out, 1);
+  return out;
+}
+
+// Their compiled list, as the SDK writes it: count, then type, flags, type and the values.
+inline CBytes KillOldAndMoveList(float ageLimit)
+{
+  CBytes out;
+  PutU32(out, 2);
+  PutU32(out, 10);
+  PutU32(out, 0);
+  PutU32(out, 10);
+  PutF32(out, ageLimit);
+  PutU32(out, 0);
+  PutU32(out, 12);
+  PutU32(out, 0);
+  PutU32(out, 12);
+  return out;
+}
+
+struct CTestOwner
+{
+  bool Defined = false;
+  bool Early = false;
+};
+
+// An effect with a sprite: version, name, max particles, list, flags, sprite, owner, editor data.
+inline CBytes EffectRecord(const std::string &name, const CBytes &editorData, const CBytes &actionList,
+    CTestOwner owner = CTestOwner())
+{
+  CBytes version, nameData, maxParticles, flags, sprite, ownerData;
+  PutU16(version, 1);
+  PutStringZ(nameData, name);
+  PutU32(maxParticles, 100);
+  PutU32(flags, 1);
+  PutStringZ(sprite, "particles\\alpha_add");
+  PutStringZ(sprite, "pfx\\pfx_smoke");
+  PutStringZ(ownerData, "\\\\ALEXMX\\AlexMX");
+  PutStringZ(ownerData, "\\\\YURIY\\Yuriy");
+  PutU32(ownerData, 1000);
+  PutU32(ownerData, 2000);
+  CBytes out;
+  PutChunk(out, 1, version);
+  PutChunk(out, 2, nameData);
+  if (owner.Defined && owner.Early)
+    PutChunk(out, 0x23, ownerData);
+  PutChunk(out, 3, maxParticles);
+  PutChunk(out, 4, actionList);
+  PutChunk(out, 5, flags);
+  PutChunk(out, 7, sprite);
+  if (owner.Defined && !owner.Early)
+    PutChunk(out, 0x23, ownerData);
+  PutChunk(out, 0x24, editorData);
+  return out;
+}
+
+inline CBytes GroupRecord(const std::string &name, const std::string &effect)
+{
+  CBytes version, nameData, flags, effects, timeLimit;
+  PutU16(version, 3);
+  PutStringZ(nameData, name);
+  PutU32(flags, 0);
+  PutU32(effects, 1);
+  PutStringZ(effects, effect);
+  PutStringZ(effects, "");
+  PutStringZ(effects, "");
+  PutStringZ(effects, "");
+  PutF32(effects, 0);
+  PutF32(effects, 1.5f);
+  PutU32(effects, 4);
+  PutF32(timeLimit, 0);
+  CBytes out;
+  PutChunk(out, 1, version);
+  PutChunk(out, 2, nameData);
+  PutChunk(out, 3, flags);
+  PutChunk(out, 4, effects);
+  PutChunk(out, 5, timeLimit);
+  return out;
+}
+
+inline CBytes ParticlesFile(const std::vector<CBytes> &effects, const std::vector<CBytes> &groups)
+{
+  CBytes version;
+  PutU16(version, 1);
+  CBytes out;
+  PutChunk(out, 1, version);
+  PutChunk(out, 3, NumberedChunks(effects));
+  PutChunk(out, 4, NumberedChunks(groups));
+  return out;
+}
+
 // An IInStream over a byte vector that must outlive it.
 inline CMyComPtr<IInStream> MakeInStream(const CBytes &bytes)
 {
