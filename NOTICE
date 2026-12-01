@@ -1,12 +1,30 @@
-This repository contains original plugin code under the MIT license.
-See `LICENSE` for the project-specific license text.
+xray-xr-7z-plugin
+Copyright (C) 2026 Tosox
 
-This work is based on `stkutils`:
-https://xray-engine.org/index.php?title=stkutils
-- Initial development: bardak
-- Rework and new modules: K.D.
+This program is free software: you can redistribute it and/or modify it
+under the terms of the GNU General Public License as published by the Free
+Software Foundation, either version 3 of the License, or (at your option)
+any later version. See LICENSE.
 
-This project bundles:
-- 7-Zip source code (third_party/7zip), primarily under the GNU LGPL v2.1 or later, with BSD-licensed files and an unRAR license restriction for RAR code. See third_party/7zip/DOC/License.txt and unRarLicense.txt.
+The plugin binaries contain the following third-party code:
+
+- 7-Zip (third_party/7zip), by Igor Pavlov, under the GNU LGPL v2.1 or
+  later. The plugin uses none of 7-Zip's RAR, LZFSE or Zstandard code, so
+  their additional terms don't apply. See licenses/7zip-License.txt.
+
+The plugin's knowledge of the .xr formats comes from the following works.
+They were read as a description of the formats; none of their code is part
+of the plugin.
+
+- The X-Ray engine and SDK by GSC Game World, in the editions published as
+  xray-monolith (https://github.com/themrdemonized/xray-monolith) and
+  IX-Ray (https://github.com/ixray-team/ixray-1.6-stcop): how the game and
+  the SDK's editors read and write the six kinds of files, the text form of
+  loose particles (.pe, .pg), and how the Particle Editor compiles particle
+  actions. That code is GSC Game World's and is not under the GPL.
+
+- stkutils (https://xray-engine.org/index.php?title=stkutils), initial
+  development by bardak, rework and new modules by K.D.: the decompilers of
+  the .xr files.
 
 All third-party components remain under their respective licenses.
