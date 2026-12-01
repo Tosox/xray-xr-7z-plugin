@@ -269,6 +269,115 @@ inline CBytes GameMtlFile(const std::vector<CTestMaterial> &materials, const std
   return out;
 }
 
+// --- shaders.xr: chunk 0 = constants (name, 4 waveforms), 1 = matrices (name, mode, tcm, 5
+// waveforms), 2 = blenders 0..n, 3 = UInt32 count and the blender names
+
+inline void PutWave(CBytes &out, UInt32 function, float a0, float a1, float a2, float a3)
+{
+  PutU32(out, function);
+  PutF32(out, a0);
+  PutF32(out, a1);
+  PutF32(out, a2);
+  PutF32(out, a3);
+}
+
+inline CBytes ConstantRecord(const std::string &name)
+{
+  CBytes out;
+  PutStringZ(out, name);
+  PutWave(out, 1, 0.5f, 0.25f, 0, 2);
+  for (int i = 0; i < 3; i++)
+    PutWave(out, 0, 0, 1, 0, 1);
+  return out;
+}
+
+inline CBytes MatrixRecord(const std::string &name, UInt32 mode, UInt32 tcm)
+{
+  CBytes out;
+  PutStringZ(out, name);
+  PutU32(out, mode);
+  PutU32(out, tcm);
+  for (int i = 0; i < 5; i++)
+    PutWave(out, 0, (float)i, 1, 0, 1);
+  return out;
+}
+
+// A fixed-size string: (s), its zero, then (leftover), then zeros.
+inline void PutFixedString(CBytes &out, size_t size, const std::string &s, const std::string &leftover = "")
+{
+  CBytes field(size, 0);
+  memcpy(field.data(), s.data(), s.size());
+  memcpy(field.data() + s.size() + 1, leftover.data(), leftover.size());
+  out.insert(out.end(), field.begin(), field.end());
+}
+
+// A blender header, then the properties of IBlender::Save(), a float and a token.
+inline CBytes BlenderRecord(const std::string &cls, const std::string &name, const std::string &leftover = "",
+    const std::string &texture = "$base0", const std::string &textureLeftover = "")
+{
+  CBytes out;
+  std::string c = cls;
+  c.resize(8, ' ');
+  for (int i = 7; i >= 0; i--)
+    out.push_back((Byte)c[(size_t)i]);
+  PutFixedString(out, 128, name, leftover);
+  PutFixedString(out, 32, "ALEXMX", leftover);
+  PutU32(out, 1017657547);
+  PutU16(out, 1);
+  out.push_back(leftover.empty() ? 0 : 0xCD);
+  out.push_back(leftover.empty() ? 0 : 0xCD);
+
+  auto prop = [&out](UInt32 type, const std::string &propName) {
+    PutU32(out, type);
+    PutStringZ(out, propName);
+  };
+  prop(0, "General");
+  prop(4, "Priority");
+  PutU32(out, 1);
+  PutU32(out, 0);
+  PutU32(out, 3);
+  prop(6, "Strict sorting");
+  PutU32(out, 0);
+  prop(0, "Base Texture");
+  prop(3, "Name");
+  PutFixedString(out, 64, texture, textureLeftover);
+  prop(1, "Transform");
+  PutFixedString(out, 64, "$null");
+  prop(5, "Ref");
+  PutF32(out, -0.5f);
+  PutF32(out, -1);
+  PutF32(out, 1);
+  prop(7, "Blending");
+  PutU32(out, 1);
+  PutU32(out, 3);
+  const char *items[3] = { "SET", "BLEND", "ADD" };
+  for (UInt32 i = 0; i < 3; i++)
+  {
+    PutU32(out, i);
+    PutFixedString(out, 64, items[i], textureLeftover);
+  }
+  return out;
+}
+
+inline CBytes ShadersFile(const std::vector<CBytes> &constants, const std::vector<CBytes> &matrices,
+    const std::vector<CBytes> &blenders, const std::vector<std::string> &blenderNames)
+{
+  CBytes c, m, names;
+  for (const CBytes &r : constants)
+    c.insert(c.end(), r.begin(), r.end());
+  for (const CBytes &r : matrices)
+    m.insert(m.end(), r.begin(), r.end());
+  PutU32(names, (UInt32)blenderNames.size());
+  for (const std::string &n : blenderNames)
+    PutStringZ(names, n);
+  CBytes out;
+  PutChunk(out, 0, c);
+  PutChunk(out, 1, m);
+  PutChunk(out, 2, NumberedChunks(blenders));
+  PutChunk(out, 3, names);
+  return out;
+}
+
 // An IInStream over a byte vector that must outlive it.
 inline CMyComPtr<IInStream> MakeInStream(const CBytes &bytes)
 {

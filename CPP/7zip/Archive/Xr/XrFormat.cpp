@@ -19,13 +19,15 @@ extern const CFormat k_Format_ShadersXrlc;
 extern const CFormat k_Format_Senvironment;
 extern const CFormat k_Format_Lanims;
 extern const CFormat k_Format_GameMtl;
+extern const CFormat k_Format_Shaders;
 
 static const CFormat * const kFormats[kNumKinds] =
 {
   &k_Format_ShadersXrlc,
   &k_Format_Senvironment,
   &k_Format_Lanims,
-  &k_Format_GameMtl
+  &k_Format_GameMtl,
+  &k_Format_Shaders
 };
 
 const CFormat &GetFormat(EKind kind)

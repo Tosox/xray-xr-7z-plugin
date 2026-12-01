@@ -102,7 +102,7 @@ bool IsSupportedKindName(const FString &path)
   UString name = fs2us(path);
   name.MakeLower_Ascii();
   return name.Find(L"lanims") >= 0 || name.Find(L"senvironment") >= 0 || name.Find(L"shaders_xrlc") >= 0
-      || name.Find(L"gamemtl") >= 0;
+      || name.Find(L"gamemtl") >= 0 || name.Find(L"shaders.xr") >= 0;
 }
 
 class RealFiles : public testing::Test
@@ -164,8 +164,31 @@ TEST_F(RealFiles, UnchangedUpdateWritesTheSameBytes)
   }
 }
 
-// Every extracted text, packed into a new file in the same order, gives the original bytes:
-// the text holds everything.
+struct CTexts
+{
+  std::vector<std::wstring> Paths;
+  std::vector<CBytes> Data;
+};
+
+CTexts ExtractAll(IInArchive *handler)
+{
+  CTexts texts;
+  UInt32 numItems = 0;
+  handler->GetNumberOfItems(&numItems);
+  CExtractCallback *spec = new CExtractCallback;
+  CMyComPtr<IArchiveExtractCallback> callback = spec;
+  EXPECT_EQ(handler->Extract(nullptr, (UInt32)(Int32)-1, 0, callback), S_OK);
+  for (UInt32 i = 0; i < numItems; i++)
+  {
+    texts.Paths.push_back(std::wstring(GetStringProp(handler, i, kpidPath).Ptr()));
+    texts.Data.push_back(spec->Results.Data.at(i));
+  }
+  return texts;
+}
+
+// Every extracted text, packed into a new file in the same order, shows the same text again: the
+// text holds everything that matters. For all kinds but shaders, whose leftover bytes come only
+// from the entries that texts replace, the bytes are the original ones too.
 TEST_F(RealFiles, NewFileFromTheTextIsTheSame)
 {
   for (const FString &path : Files)
@@ -174,17 +197,39 @@ TEST_F(RealFiles, NewFileFromTheTextIsTheSame)
     const CBytes file = ReadFile(path);
     CMyComPtr<IInArchive> handler = CreateHandler();
     ASSERT_EQ(handler->Open(MakeInStream(file), nullptr, nullptr), S_OK);
-    UInt32 numItems = 0;
-    handler->GetNumberOfItems(&numItems);
-    CExtractCallback *spec = new CExtractCallback;
-    CMyComPtr<IArchiveExtractCallback> callback = spec;
-    ASSERT_EQ(handler->Extract(nullptr, (UInt32)(Int32)-1, 0, callback), S_OK);
+    const CTexts texts = ExtractAll(handler);
 
     std::vector<CUpdateEntry> entries;
-    for (UInt32 i = 0; i < numItems; i++)
-      entries.push_back(NewFile(std::wstring(GetStringProp(handler, i, kpidPath).Ptr()), spec->Results.Data.at(i)));
+    for (size_t i = 0; i < texts.Paths.size(); i++)
+      entries.push_back(NewFile(texts.Paths[i], texts.Data[i]));
     CBytes out;
     ASSERT_EQ(RunUpdate(CreateHandler(), entries, out), S_OK);
+    if (GetArcStringProp(handler, kpidUserDefined) != L"shaders")
+      EXPECT_TRUE(out == file);
+
+    CMyComPtr<IInArchive> reopened = CreateHandler();
+    ASSERT_EQ(reopened->Open(MakeInStream(out), nullptr, nullptr), S_OK);
+    const CTexts again = ExtractAll(reopened);
+    EXPECT_TRUE(again.Paths == texts.Paths);
+    EXPECT_TRUE(again.Data == texts.Data);
+  }
+}
+
+// Saving every entry's own text over it, as an editor would, gives the original bytes.
+TEST_F(RealFiles, SavingEachTextOverItsEntryKeepsTheBytes)
+{
+  for (const FString &path : Files)
+  {
+    SCOPED_TRACE(Utf8(path));
+    const CBytes file = ReadFile(path);
+    CMyComPtr<IInArchive> handler = CreateHandler();
+    ASSERT_EQ(handler->Open(MakeInStream(file), nullptr, nullptr), S_OK);
+    const CTexts texts = ExtractAll(handler);
+    std::vector<CUpdateEntry> entries;
+    for (size_t i = 0; i < texts.Paths.size(); i++)
+      entries.push_back(Replace((Int32)i, texts.Paths[i], texts.Data[i]));
+    CBytes out;
+    ASSERT_EQ(RunUpdate(handler, entries, out), S_OK);
     EXPECT_TRUE(out == file);
   }
 }

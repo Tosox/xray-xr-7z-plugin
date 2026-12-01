@@ -44,6 +44,13 @@ public:
   bool ReadFloat(float &value);
   // Up to the terminating zero, which is consumed; fails if there is none.
   bool ReadStringZ(AString &s);
+  bool Skip(size_t size)
+  {
+    if (size > GetRemaining())
+      return false;
+    _pos += size;
+    return true;
+  }
 
   size_t GetRemaining() const { return _size - _pos; }
   bool IsAtEnd() const { return _pos == _size; }

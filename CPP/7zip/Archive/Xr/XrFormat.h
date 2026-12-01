@@ -33,6 +33,7 @@ enum EKind
   kKind_Senvironment,
   kKind_Lanims,
   kKind_GameMtl,
+  kKind_Shaders,
   kNumKinds
 };
 
@@ -62,6 +63,9 @@ struct CNewEntry
   bool Raw;           // Record holds bytes from a .bin file
   CByteBuffer Record;
   CByteBuffer Text;   // otherwise: text to compile
+  // For text: the record it replaces (an edited or renamed entry), or empty. Kinds whose
+  // records have unused bytes take them from here, so that unchanged values stay the same.
+  CByteBuffer Template;
 
   CNewEntry(): Kept(false), Raw(false) {}
 };

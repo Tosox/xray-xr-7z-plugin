@@ -22,6 +22,8 @@ bool ParseFloat(const AString &s, float &value);
 
 // Decimal, or hex with 0x.
 bool ParseUInt32(const AString &s, UInt32 &value);
+// Decimal with an optional minus sign.
+bool ParseInt32(const AString &s, Int32 &value);
 
 struct CFlagName
 {

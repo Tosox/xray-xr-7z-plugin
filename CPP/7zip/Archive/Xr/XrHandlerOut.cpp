@@ -210,7 +210,10 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
       else if (entry.Raw)
         return k_hres_RawRename;
       else
+      {
         ne.Text = entry.Text;
+        ne.Template = entry.Record;
+      }
       continue;
     }
 
@@ -224,6 +227,9 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
     if (FindKindOfText(ui.Data, ui.Data.Size(), textKind) && textKind != kind)
       return k_hres_WrongType;
     ne.Text = ui.Data;
+    // An edited or replaced entry: its old bytes are the template.
+    if (ui.IndexInArc >= 0 && !_entries[(unsigned)ui.IndexInArc].Raw)
+      ne.Template = _entries[(unsigned)ui.IndexInArc].Record;
   }
 
   if (HasDuplicateNames(items))

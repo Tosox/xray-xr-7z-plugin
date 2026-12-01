@@ -15,6 +15,7 @@ add_executable(xr_tests
   HandlerTest.cpp
   InitGuid.cpp
   RealFilesTest.cpp
+  ShadersTest.cpp
   SmokeTest.cpp
   TextTest.cpp
   ${Z7_ROOT}/CPP/7zip/Common/FileStreams.cpp

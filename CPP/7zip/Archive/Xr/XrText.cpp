@@ -97,6 +97,18 @@ bool ParseUInt32(const AString &s, UInt32 &value)
   return true;
 }
 
+bool ParseInt32(const AString &s, Int32 &value)
+{
+  const bool negative = !s.IsEmpty() && s[0] == '-';
+  UInt32 magnitude;
+  if (!ParseUInt32(AString(s.Ptr(negative ? 1 : 0)), magnitude) || IsHexPrefixed(AString(s.Ptr(negative ? 1 : 0))))
+    return false;
+  if (negative ? magnitude > 0x80000000u : magnitude > 0x7FFFFFFFu)
+    return false;
+  value = negative ? (Int32)(0u - magnitude) : (Int32)magnitude;
+  return true;
+}
+
 AString FormatFlags(UInt32 flags, const CFlagName *names, unsigned numNames)
 {
   AString s;
