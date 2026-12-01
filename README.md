@@ -1,7 +1,7 @@
 <h1 align="center">Xray XR 7z Plugin</h1>
 
 <p align="center">
-  Open and edit S.T.A.L.K.E.R. <code>.xr</code> files in 7-Zip as text.
+  Open, edit and pack S.T.A.L.K.E.R. <code>.xr</code> files in 7-Zip.
 </p>
 
 <p align="center">
@@ -11,30 +11,28 @@
   <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Platform: Windows">
 </p>
 
-S.T.A.L.K.E.R. keeps materials, particles, shaders and a few other libraries in binary `.xr`
-files, which used to need the SDK or command-line decompilers to change. With this plugin,
-7-Zip opens an `.xr` file like an archive: every material, particle effect or shader is a text
-file you can read, edit with **F4**, copy, rename or delete, and the `.xr` file is updated in
-place.
+<p align="center">
+  <img src="docs/images/gamemtl.png" alt="gamemtl.xr opened in 7-Zip" width="800">
+</p>
 
-The text converts back to exactly the same bytes. Opening a file and saving it unchanged, or
-saving an entry's own text back over it, gives the original file.
+S.T.A.L.K.E.R. stores its materials, particles, shaders and more in binary `.xr`
+files. With this plugin, 7-Zip opens them like any zip file: every entry is a text file you can
+edit and save straight back, rename, delete or add. That includes the particle effects and groups
+of `particles.xr`, which become `.pe` and `.pg` text files.
 
 ## 🎮 Supported files
 
-| File | What it holds | Shown as |
-|---|---|---|
-| `particles.xr` | particle effects and groups | `name.pe` and `name.pg`, the format in which Anomaly and OGSR load loose particles |
-| `gamemtl.xr` | game materials, and what happens when two of them meet | `creatures\human.ltx`, `pairs\creatures\human\materials\earth.ltx` |
-| `shaders.xr` | render shaders | `blenders\...`, `constants\...`, `matrices\...` |
-| `lanims.xr` | light animations | `name.ltx` with the color keys |
-| `senvironment.xr` | sound environments (EAX reverb) | `name.ltx` |
-| `shaders_xrlc.xr` | shaders of the SDK's level compiler | `name.ltx` |
+| File | Entries |
+|---|---|
+| `particles.xr` | effects (`.pe`) and groups (`.pg`) |
+| `gamemtl.xr` | materials and material pairs |
+| `shaders.xr` | blenders, constants and matrices |
+| `lanims.xr` | light animations |
+| `senvironment.xr` | sound environments |
+| `shaders_xrlc.xr` | level compiler shaders |
 
-Files are recognized by their contents, so renamed copies such as `particles_cop.xr` open too.
-The plugin is checked against the files of Shadow of Chernobyl, Clear Sky, Call of Pripyat and
-its SDK, and of GAMMA, EFP, Dead Air, Call of The Zone, Lost Alpha, Radiophobia 3 and Road to the
-North: 107 files, all read as text and written back unchanged.
+Tested with Shadow of Chernobyl, Clear Sky, Call of Pripyat and mods such as Anomaly, Dead Air and
+Lost Alpha.
 
 ## 📦 Installation
 
@@ -43,27 +41,30 @@ North: 107 files, all read as text and written back unchanged.
    Create the folder if it isn't there. Use `XR_x86.dll` for 32-bit 7-Zip.
 3. Open an `.xr` file, for example with right-click → **7-Zip** → **Open archive**.
 
-Works with 7-Zip 19.00 and later. It can be installed next to the
-[DB plugin](https://github.com/Tosox/xray-db-7z-plugin), which opens the game's `.db` archives.
+Works with 7-Zip 19.00 and later. The games keep their `.xr` files in `.db` archives, which the
+[DB plugin](https://github.com/Tosox/xray-db-7z-plugin) opens.
 
-## ✏️ Editing
+## 🛠️ Editing and creating
 
-- **F4** opens an entry in your editor; after you save, 7-Zip offers to update the `.xr` file.
-- Drag text files in to add or replace entries, rename them (F2) to rename the material, effect
-  or shader, and delete them.
-- To build a new `.xr` file, add the text files to a new archive of the **xr** format: the first
-  section of the text says which kind of file it becomes.
+Open an entry in 7-Zip, change it and save it; 7-Zip then asks whether to update the `.xr` file.
+Windows has no program for `.pe` and `.pg` files; they are text, so pick a text editor when it
+asks.
 
-Text is in Windows-1251 (Cyrillic), like the game's configs. An editor that saves UTF-8 must save
-it **with BOM** ("UTF-8 with BOM" in Notepad); the plugin converts that.
+To use the changed file in the game, put it into the game's `gamedata` folder or back into the
+`.db` archive it came from.
 
-The [usage guide](docs/usage.md) describes each kind of file and what to watch out for.
+To create a new `.xr` file, select the text files, then **Add to archive...** and choose the
+**xr** format.
+
+> [!NOTE]
+> If you edit Cyrillic text, save the file as **ANSI** or **UTF-8 with BOM**. Plain UTF-8, the
+> default in many editors, turns the Cyrillic letters into garbage in the game.
 
 ## 📚 Documentation
 
 - [Usage](docs/usage.md): each kind of file, editing and creating, error messages, limitations
 - [File formats](docs/xr-format.md): how the six kinds of files are laid out
-- [Building and testing](docs/building.md): building the DLLs and running the tests
+- [Building and testing](docs/building.md): building the DLLs, the unit tests and the tests against installed games
 - [Changelog](CHANGELOG.md)
 
 ## 🙏 Acknowledgements

@@ -22,7 +22,7 @@ Use a portable 7-Zip with the built `XR_x64.dll` in its `Formats` folder, next t
 - [ ] A renamed copy (`particles.xr.bak`) opens; an `.ltx` config doesn't open as `.xr`.
 
 **Editing in place** (7-Zip File Manager)
-- [ ] An F4 edit of a material, a blender and a particle effect is there after reopening.
+- [ ] An edit of a material, a blender and a particle effect is there after reopening.
 - [ ] A rename (F2) of a material renames its pairs; a delete removes the entry.
 - [ ] A rename onto a name already in use is refused with "Cannot create a file when that file
       already exists", and nothing is lost.

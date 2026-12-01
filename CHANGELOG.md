@@ -2,9 +2,8 @@
 
 ## v1.0.0
 
-A rewrite of the plugin: every entry of an `.xr` file is a text file that converts back to
-exactly the same bytes, checked against 107 files of eleven games, the Call of Pripyat SDK and
-mods. To upgrade, replace the DLL in 7-Zip's `Formats` folder.
+A rewrite of the plugin, tested against the files of eleven games and mods and in nine games.
+To upgrade, replace the DLL in 7-Zip's `Formats` folder.
 
 ### Breaking changes
 - There is one view: the `xr_mode` parameter and the `bin` mode are gone. Only an entry that
@@ -22,12 +21,10 @@ mods. To upgrade, replace the DLL in 7-Zip's `Formats` folder.
 
 ### Added
 - Effects and groups of `particles.xr` can be edited as text: the plugin compiles their actions
-  as the SDK's Particle Editor does. Its `.pe` and `.pg` files are in the format in which Anomaly
-  and OGSR load loose particles, and the files those engines export can be added to a
-  `particles.xr`.
-- Files open whatever their name, for example `particles_cop.xr` or a renamed backup: the kind of
-  file is recognized by its contents.
-- Comments in the text name flags, parameters and parent pairs.
+  as the SDK's Particle Editor does. The `.pe` and `.pg` files are in the format of Anomaly's
+  loose particles: Anomaly loads them from `gamedata\particles`, and such files can be added to
+  a `particles.xr`.
+- Comments in the text name the particle editor's parameters and flags, and each pair's parent.
 - Text saved as UTF-8 with BOM is converted to the game's code page.
 - With the [Tosox/7zip](https://github.com/Tosox/7zip) fork, the Add dialog greys out the
   settings that don't apply to `.xr` files.
@@ -44,6 +41,11 @@ mods. To upgrade, replace the DLL in 7-Zip's `Formats` folder.
 - The plugin can be installed together with the
   [DB plugin](https://github.com/Tosox/xray-db-7z-plugin): both registered the same format ID, so
   7-Zip used only one of them.
-- 7-Zip versions before 22.00 can update `.xr` files.
+- Adding to and editing `.xr` files no longer fails in 7-Zip 19.00 to 21.07.
 - The plugin no longer adds a second "Copy" codec and "CRC32" hasher to 7-Zip.
 - 7-Zip no longer tries the format on every file of unknown type by reading it whole.
+
+## v0.1.0
+
+First release: open, extract and create S.T.A.L.K.E.R. `.xr` files in 7-Zip, as editable text
+(`ltx` mode) or raw (`bin` mode), and edit them in place.

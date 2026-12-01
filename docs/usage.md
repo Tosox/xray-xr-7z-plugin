@@ -28,8 +28,10 @@ renamed copies (`particles_cop.xr`, `gamemtl.xr.bak`) open too. Inside, every ma
 effect, shader and so on is a text file. You can:
 
 - extract entries, or test the file;
-- edit an entry with **File → Edit** (F4). It opens in the editor set in *Tools → Options → Editor*,
-  which is Notepad unless you change it. After you save, 7-Zip offers to update the `.xr` file;
+- open an entry, change it and save it; 7-Zip then offers to update the `.xr` file. Windows has
+  no program for `.pe` and `.pg` files and asks which one to use: pick a text editor. **File →
+  Edit** opens any entry in 7-Zip's editor instead (Notepad, unless you set another in
+  *Tools → Options → Editor*);
 - add text files by dragging them in, replace entries, rename them (F2) and delete them.
 
 Each change rewrites the `.xr` file and keeps everything else as it was. Unchanged entries keep
