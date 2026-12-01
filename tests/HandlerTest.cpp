@@ -179,6 +179,18 @@ TEST_F(Handler, AddedFilesGoAtTheEnd)
       SenvRecord("swamp\\open", 1, 7) }));
 }
 
+TEST_F(Handler, KeepsTheFileOrderWhen7ZipSortsByName)
+{
+  OpenBytes(SampleSenvFile());
+  std::string text = kForestText;
+  text.replace(text.find("eax_environment = 7"), 19, "eax_environment = 26");
+  CBytes out;
+  ASSERT_EQ(Update({ Keep(1), NewFile(L"bog.ltx", ToBytes(kForestText)), Replace(0, L"forest.ltx", ToBytes(text)),
+      Keep(2), NewFile(L"arena.ltx", ToBytes(kForestText)) }, out), S_OK);
+  EXPECT_EQ(out, SenvFile({ SenvRecord("forest", 1, 26), SenvRecord("cave\\deep", 2, 8), SenvRecord("house", 3, 9),
+      SenvRecord("bog", 1, 7), SenvRecord("arena", 1, 7) }));
+}
+
 TEST_F(Handler, NewFileTakesTheKindOfItsText)
 {
   NewHandler();

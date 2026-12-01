@@ -33,7 +33,8 @@ effect, shader and so on is a text file. You can:
 - add text files by dragging them in, replace entries, rename them (F2) and delete them.
 
 Each change rewrites the `.xr` file and keeps everything else as it was. Unchanged entries keep
-their bytes; an entry whose text is saved back unchanged gets its old bytes too.
+their bytes and their order; an entry whose text is saved back unchanged gets its old bytes too.
+Added entries go at the end.
 
 The game reads most `.xr` files from `gamedata`, or from the game's `.db` archives, which the
 [DB plugin](https://github.com/Tosox/xray-db-7z-plugin) opens. To change a file from an archive,

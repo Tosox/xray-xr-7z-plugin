@@ -191,9 +191,17 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
   if (!kindKnown)
     return k_hres_WrongType;
 
+  // 7-Zip lists the items sorted by name. Keep the file's order, with new entries at the end in
+  // the order 7-Zip gives them (-1 is the largest index as unsigned).
+  std::vector<unsigned> order(items.Size());
+  for (unsigned k = 0; k < items.Size(); k++)
+    order[k] = k;
+  std::stable_sort(order.begin(), order.end(), [&items](unsigned a, unsigned b)
+      { return (unsigned)items[a].IndexInArc < (unsigned)items[b].IndexInArc; });
+
   const CFormat &format = GetFormat(kind);
   CObjectVector<CNewEntry> newEntries;
-  FOR_VECTOR (k, items)
+  for (const unsigned k : order)
   {
     const CUpdateItem &ui = items[k];
     CNewEntry &ne = newEntries.AddNew();
@@ -250,7 +258,7 @@ Z7_COM7F_IMF(CHandler::UpdateItems(ISequentialOutStream *outStream, UInt32 numIt
   {
     if (error.Index >= 0)
     {
-      UString path = items[(unsigned)error.Index].Path;
+      UString path = items[order[(unsigned)error.Index]].Path;
       path.Replace(L'/', L'\\');
       LastError = UnicodeStringToMultiByte(path, CP_UTF8);
       LastError += ": ";
