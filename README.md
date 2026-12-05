@@ -1,73 +1,89 @@
-# Xray XR 7z Plugin
-[![](https://img.shields.io/github/downloads/Tosox/xray-xr-7z-plugin/total?label=Downloads&style=for-the-badge&color=green)](https://github.com/Tosox/xray-xr-7z-plugin/releases)
+<h1 align="center">Xray XR 7z Plugin</h1>
 
-## 📜 Description
+<p align="center">
+  Open, edit and pack S.T.A.L.K.E.R. <code>.xr</code> files in 7-Zip.
+</p>
 
-Xray XR 7z Plugin lets you work with S.T.A.L.K.E.R. `.xr` files in 7-Zip like regular archives. You can browse them, extract them, edit them in place and create new archives without switching to a separate tool.
+<p align="center">
+  <a href="https://github.com/Tosox/xray-xr-7z-plugin/actions/workflows/build.yml"><img src="https://github.com/Tosox/xray-xr-7z-plugin/actions/workflows/build.yml/badge.svg" alt="Build"></a>
+  <a href="https://github.com/Tosox/xray-xr-7z-plugin/blob/master/LICENSE"><img src="https://img.shields.io/badge/license-GPLv3-blue.svg" alt="License: GPL v3"></a>
+  <a href="https://github.com/Tosox/xray-xr-7z-plugin/releases"><img src="https://img.shields.io/github/downloads/Tosox/xray-xr-7z-plugin/total.svg?label=downloads&color=green" alt="Downloads"></a>
+  <img src="https://img.shields.io/badge/platform-Windows-0078D6.svg" alt="Platform: Windows">
+</p>
 
-## 📋 Features
+<p align="center">
+  <img src="docs/images/gamemtl.png" alt="gamemtl.xr opened in 7-Zip" width="800">
+</p>
 
-- Open, extract and create S.T.A.L.K.E.R. `.xr` archives directly with 7-Zip
-- Supports `shaders.xr`, `lanims.xr`, `senvironment.xr`, `gamemtl.xr` `particles.xr`, and `shaders_xrlc.xr`
-- Two working modes: `ltx` for editable text views, `bin` for raw binary views
+S.T.A.L.K.E.R. stores its materials, particles, shaders and more in binary `.xr`
+files. With this plugin, 7-Zip opens them like any zip file: every entry is a text file you can
+edit and save straight back, rename, delete or add. That includes the particle effects and groups
+of `particles.xr`, which become `.pe` and `.pg` text files.
+
+## 🎮 Supported files
+
+| File | Entries |
+|---|---|
+| `particles.xr` | effects (`.pe`) and groups (`.pg`) |
+| `gamemtl.xr` | materials and material pairs |
+| `shaders.xr` | blenders, constants and matrices |
+| `lanims.xr` | light animations |
+| `senvironment.xr` | sound environments |
+| `shaders_xrlc.xr` | level compiler shaders |
+
+Tested with Shadow of Chernobyl, Clear Sky, Call of Pripyat and mods such as Anomaly, Dead Air and
+Lost Alpha.
 
 ## 📦 Installation
 
-1. Download the latest release from GitHub
-2. Pick the DLL that matches your 7-Zip install:
-   - `XR_x64.dll` for 64-bit 7-Zip (most installs)
-   - `XR_x86.dll` only if you explicitly run 32‑bit 7‑Zip
-3. Copy the DLL into your 7-Zip `Formats` directory (e.g., `C:\Program Files\7-Zip\Formats`). Create the `Formats` folder folder if it isn’t there.
+1. Download the latest zip from [Releases](https://github.com/Tosox/xray-xr-7z-plugin/releases).
+2. Copy `XR_x64.dll` into 7-Zip's `Formats` folder, for example `C:\Program Files\7-Zip\Formats`.
+   Create the folder if it isn't there. Use `XR_x86.dll` for 32-bit 7-Zip.
+3. Open an `.xr` file, for example with right-click → **7-Zip** → **Open archive**.
 
-## 🛠 Build
+Works with 7-Zip 19.00 and later. The games keep their `.xr` files in `.db` archives, which the
+[DB plugin](https://github.com/Tosox/xray-db-7z-plugin) opens.
 
-1. **Fetch submodules**
-   ```pwsh
-   git submodule update --init --recursive
-   ```
-2. **Configure & build**
-   ```pwsh
-   cmake -S . -B _build/x64 -G "Visual Studio 17 2022" -A x64
-   cmake --build _build/x64 --config Release
-   ```
-   * Win32 build: replace `-A x64` with `-A Win32` and use `_build/Win32`.
+## 🛠️ Editing and creating
 
-   * Tested supported generators:
-     - `Visual Studio 17 2022`
-     - `Visual Studio 18 2026`
+Open an entry in 7-Zip, change it and save it; 7-Zip then asks whether to update the `.xr` file.
+Windows has no program for `.pe` and `.pg` files; they are text, so pick a text editor when it
+asks.
 
-3. **Result**
-   - `_build/x64/bin/Release/XR_x64.dll`
-   - `_build/Win32/bin/Release/XR_x86.dll`
+To use the changed file in the game, put it into the game's `gamedata` folder or back into the
+`.db` archive it came from.
 
-## 🧭 Usage in 7-Zip
+To create a new `.xr` file, select the text files, then **Add to archive...** and choose the
+**xr** format.
 
-Parameters:
-- `xr_mode=ltx|bin` (default `ltx`)
-  - `ltx`: shows supported data as editable text files and compiles edits back into the archive
-  - `bin`: shows raw binary payloads for exact binary-level editing
+> [!NOTE]
+> If you edit Cyrillic text, save the file as **ANSI** or **UTF-8 with BOM**. Plain UTF-8, the
+> default in many editors, turns the Cyrillic letters into garbage in the game.
 
-Examples:
-- Add to `Parameters` field: `xr_mode=ltx`
-- `7z.exe`: `7z l shaders.xr -tXR -mxr_mode=ltx`
-- `7z.exe`: `7z a shaders.xr .\BLENDERS\ .\CONSTANTS\ .\MATRICES\ -tXR -mxr_mode=ltx`
-- `7z.exe`: `7z a particles.xr .\*.fg .\*.pe .\*.pg -tXR -mxr_mode=bin`
+## 📚 Documentation
 
-Archive properties shown in 7-Zip:
-- `Format`: detected XR family (for example `XR shaders` or `XR particles`)
-- `Mode`: current view mode (`ltx` or `bin`)
+- [Usage](docs/usage.md): each kind of file, editing and creating, error messages, limitations
+- [File formats](docs/xr-format.md): how the six kinds of files are laid out
+- [Building and testing](docs/building.md): building the DLLs, the unit tests and the tests against installed games
+- [Changelog](CHANGELOG.md)
 
-## 💡 Notes
+## 🙏 Acknowledgements
 
-- The generated control files `game_materials.ltx`, `particles.ltx` and `shaders_xrlc.ltx` can be edited, but they cannot be renamed or deleted because those names are virtual views created by the plugin.
-- New archives are detected from the files you add. For example, adding `BLENDERS\...`, `CONSTANTS\...` and `MATRICES\...` creates a `shaders.xr` layout.
-
-## 📂 Layout
-
-- `CPP/7zip/Archive/Xr` - plugin sources
-- `third_party/7zip` - bundled 7-Zip sources
+- **GSC Game World** for S.T.A.L.K.E.R., the X-Ray engine and its SDK. The plugin's knowledge of
+  the formats comes from the engine and SDK sources published as
+  [xray-monolith](https://github.com/themrdemonized/xray-monolith) and
+  [IX-Ray](https://github.com/ixray-team/ixray-1.6-stcop); thanks to their maintainers.
+- **bardak** and **K.D.** for [stkutils](https://xray-engine.org/index.php?title=stkutils), the
+  decompilers that first made these files editable.
+- **Igor Pavlov** for [7-Zip](https://www.7-zip.org) and its plugin interface.
 
 ## 📄 License
 
-- Plugin-specific code: MIT (see `LICENSE`)
-- Third-party code keeps its own licenses (see `NOTICE`)
+* Plugin-specific code: GNU GPL v3 or later (see `LICENSE`)
+* Third-party code keeps its own licenses (see `NOTICE`)
+
+---
+
+<p align="center">
+  <em>🤖 Built with substantial help from Claude Code · verified by the <a href="tests">unit tests</a> and against real game files</em>
+</p>
