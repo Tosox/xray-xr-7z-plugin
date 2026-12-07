@@ -332,6 +332,10 @@ TEST(PathNames, ExtensionDecidesTheForm)
   EXPECT_EQ(PathToEntryName(UString(L"folder.ltx\\a"), name, ext, raw), k_hres_WrongType);
   EXPECT_EQ(PathToEntryName(UString(L".ltx"), name, ext, raw), k_hres_BadName);
   EXPECT_EQ(PathToEntryName(UString(L"a\\\\b.ltx"), name, ext, raw), k_hres_BadName);
+  EXPECT_EQ(PathToEntryName(UString(L"materials\\..\\creatures\\earth.ltx"), name, ext, raw), k_hres_BadName);
+  EXPECT_EQ(PathToEntryName(UString(L".\\earth.ltx"), name, ext, raw), k_hres_BadName);
+  EXPECT_EQ(PathToEntryName(UString(L"a\\..ltx"), name, ext, raw), k_hres_BadName);
+  EXPECT_EQ(PathToEntryName(UString(L"a..b\\.hidden.ltx"), name, ext, raw), S_OK);
   EXPECT_EQ(PathToEntryName(UString(L"\x00FC.ltx"), name, ext, raw), k_hres_NotInCodePage);
 }
 

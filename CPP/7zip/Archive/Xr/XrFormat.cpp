@@ -167,7 +167,11 @@ HRESULT PathToEntryName(const UString &path, AString &name, AString &extension, 
   raw = (i < 3);
   s.DeleteFrom(s.Len() - MyStringLen(kPathExtensions[i][0]));
 
-  if (s.IsEmpty() || s.Back() == L'\\' || s.Find(L"\\\\") >= 0)
+  // "." and ".." parts would be kept in the name and turn into other paths when extracted
+  UString wrapped = L"\\";
+  wrapped += s;
+  wrapped += L'\\';
+  if (s.IsEmpty() || s.Back() == L'\\' || s.Find(L"\\\\") >= 0 || wrapped.Find(L"\\.\\") >= 0 || wrapped.Find(L"\\..\\") >= 0)
     return k_hres_BadName;
 
   bool defaultCharUsed = false;
@@ -260,6 +264,12 @@ HRESULT BuildRecords(const CRecordFormat &format, const CObjectVector<CNewEntry>
       return error.Set(i, message);
   }
   format.Join(records, file);
+  // Kinds without a header are recognized only by their records: an empty file wouldn't open again.
+  if (file.Size() == 0)
+  {
+    error.Message = "the file would have no entries left, and an empty file can't be opened again";
+    return k_hres_BadText;
+  }
   return S_OK;
 }
 

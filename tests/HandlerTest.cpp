@@ -167,6 +167,18 @@ TEST_F(Handler, DeletingRenumbersTheChunks)
   EXPECT_EQ(out, SenvFile({ SenvRecord("forest", 1, 7), SenvRecord("house", 3, 9) }));
 }
 
+// senvironment.xr and shaders_xrlc.xr have no header: without entries they'd be empty files that
+// nothing recognizes, so the last entry can't be deleted.
+TEST_F(Handler, KeepsTheLastEntryOfFilesWithoutHeader)
+{
+  CBytes out;
+  OpenBytes(SampleSenvFile());
+  EXPECT_EQ(Update({}, out), k_hres_BadText);
+  EXPECT_STREQ(Spec->LastError, "the file would have no entries left, and an empty file can't be opened again");
+  OpenBytes(XrlcFile({ XrlcRecord("default", 1, 0, 0, 1) }));
+  EXPECT_EQ(Update({}, out), k_hres_BadText);
+}
+
 TEST_F(Handler, AddedFilesGoAtTheEnd)
 {
   OpenBytes(SampleSenvFile());

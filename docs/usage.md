@@ -184,7 +184,7 @@ written back unchanged. None of the files the plugin was tested with has such en
 | Data of this type is not supported. | The file doesn't belong: another extension than `.ltx`, `.pe`, `.pg` or `.bin`, a text of another kind of `.xr` file, or, for a new file, no text that says what kind it is. |
 | Cannot create a file when that file already exists. | Two entries would have the same name (the game ignores ASCII case). |
 | No mapping for the Unicode character exists in the target multi-byte code page. | A name has a character that Windows-1251 can't store. |
-| The filename, directory name, or volume label syntax is incorrect. | An empty name or folder name, a `.bin` entry whose name inside differs from its file name, or a `shaders.xr` entry outside `blenders\`, `constants\` and `matrices\`. |
+| The filename, directory name, or volume label syntax is incorrect. | An empty name or folder name, a `.` or `..` in a name (`materials\..\earth.ltx`), a `.bin` entry whose name inside differs from its file name, or a `shaders.xr` entry outside `blenders\`, `constants\` and `matrices\`. |
 | The filename or extension is too long. | A name is longer than the file allows (127 characters in `shaders_xrlc.xr`). |
 | The request is not supported. | A `.bin` entry can't be renamed. |
 | The parameter is incorrect. | An unknown parameter (`-m...` or the *Parameters* field). The plugin has none. |
