@@ -167,7 +167,11 @@ HRESULT PathToEntryName(const UString &path, AString &name, AString &extension, 
   raw = (i < 3);
   s.DeleteFrom(s.Len() - MyStringLen(kPathExtensions[i][0]));
 
-  if (s.IsEmpty() || s.Back() == L'\\' || s.Find(L"\\\\") >= 0)
+  // "." and ".." parts would be kept in the name and turn into other paths when extracted
+  UString wrapped = L"\\";
+  wrapped += s;
+  wrapped += L'\\';
+  if (s.IsEmpty() || s.Back() == L'\\' || s.Find(L"\\\\") >= 0 || wrapped.Find(L"\\.\\") >= 0 || wrapped.Find(L"\\..\\") >= 0)
     return k_hres_BadName;
 
   bool defaultCharUsed = false;
