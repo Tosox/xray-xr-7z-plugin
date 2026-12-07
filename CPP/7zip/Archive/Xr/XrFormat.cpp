@@ -260,6 +260,12 @@ HRESULT BuildRecords(const CRecordFormat &format, const CObjectVector<CNewEntry>
       return error.Set(i, message);
   }
   format.Join(records, file);
+  // Kinds without a header are recognized only by their records: an empty file wouldn't open again.
+  if (file.Size() == 0)
+  {
+    error.Message = "the file would have no entries left, and an empty file can't be opened again";
+    return k_hres_BadText;
+  }
   return S_OK;
 }
 
