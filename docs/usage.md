@@ -115,8 +115,16 @@ appended (`... #1700.ltx`).
   gets the next free one.
 - A pair refers to its materials by their names (from its file name) and to its parent pair by
   the parent's `id`. Renaming a material renames its pairs.
-- Deleting a material that pairs still use, or a pair that others have as parent, is refused.
 - `own_props` lists what a pair sets itself instead of taking it from its parent (`all` for all).
+- Every two materials of which at least one is `dynamic` (creatures, objects) need a pair; two
+  materials that aren't have none. The SDK requires it, and the game can crash on a missing
+  pair. The plugin keeps it the way the SDK's Shader Editor does:
+  - A new material, or one that becomes `dynamic`, gets the pairs it lacks, empty: no parent,
+    `own_props = all`, no sounds. Fill them in afterwards.
+  - Deleting a material deletes its pairs. Pairs that took values from one of them keep those
+    values and no longer have a parent.
+  - Deleting a pair that is needed, or adding a pair of two materials that aren't `dynamic`, is
+    refused.
 
 ### shaders.xr
 
