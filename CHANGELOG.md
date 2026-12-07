@@ -36,6 +36,9 @@ To upgrade, replace the DLL in 7-Zip's `Formats` folder.
 - Unchanged entries keep their bytes, and their order is kept.
 - Changes that would break a file are refused with a reason: two entries with the same name, a
   pair whose material is missing, an ID used twice, a name the game can't store.
+- `gamemtl.xr` keeps the material pairs the SDK and the game need, as the SDK's Shader Editor
+  does: a new material gets its pairs, a deleted material takes its pairs with it, and deleting
+  a needed pair is refused.
 
 ### Fixed
 - The plugin can be installed together with the
