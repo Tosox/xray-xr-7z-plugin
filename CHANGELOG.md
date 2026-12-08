@@ -2,7 +2,7 @@
 
 ## v1.0.0
 
-A rewrite of the plugin, tested against the files of eleven games and mods and in nine games.
+A rewrite of the plugin, tested against every file type it reads and in nine games.
 To upgrade, replace the DLL in 7-Zip's `Formats` folder.
 
 ### Breaking changes
