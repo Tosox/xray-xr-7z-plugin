@@ -18,18 +18,14 @@ using namespace NXrTest;
 
 namespace {
 
-// default (1), materials\earth (2), creatures\human (5, dynamic); pairs, as the SDK wants them for
-// every material with a dynamic one: earth x human (10), human x default (11), human x human (12),
-// and a second one for earth, human x earth (13, parent 10).
-const UInt32 kDynamic = 0x100;
-
+// default (1), materials\earth (2), creatures\human (5); pairs: earth x human (10, no parent) and
+// human x earth (11, parent 10).
 std::vector<CTestMaterial> SampleMaterials()
 {
   CTestMaterial earth = TestMaterial(2, "materials\\earth");
   earth.Desc = "\xC7\xE5\xEC\xEB\xFF ";  // "Земля " in CP1251, with the trailing space of real files
   earth.Flags = 0x40000002;
   CTestMaterial human = TestMaterial(5, "creatures\\human");
-  human.Flags = kDynamic;
   human.HasOptional[0] = false;
   human.HasOptional[3] = false;
   return { TestMaterial(1, "default"), earth, human };
@@ -39,16 +35,15 @@ std::vector<CTestPair> SamplePairs()
 {
   CTestPair a = TestPair(10, 2, 5);
   a.Step = "material\\human\\step\\earth_1,material\\human\\step\\earth_2";
-  a.CollideParticles = "hit_fx\\hit_earth";
-  CTestPair b = TestPair(13, 5, 2, 10);
+  CTestPair b = TestPair(11, 5, 2, 10);
   b.OwnProps = 0x14;
   b.CollideMarks = "wm\\wm_blood";
-  return { a, TestPair(11, 5, 1), TestPair(12, 5, 5), b };
+  return { a, b };
 }
 
 CBytes SampleFile()
 {
-  return GameMtlFile(SampleMaterials(), SamplePairs(), 6, 14);
+  return GameMtlFile(SampleMaterials(), SamplePairs(), 6, 12);
 }
 
 class GameMtl : public testing::Test
@@ -108,14 +103,12 @@ protected:
 TEST_F(GameMtl, MaterialsUnderTheirNamesAndPairsByTheirMaterials)
 {
   OpenBytes(SampleFile());
-  ASSERT_EQ(NumItems(), 7u);
+  ASSERT_EQ(NumItems(), 5u);
   EXPECT_EQ(Path(0), L"default.ltx");
   EXPECT_EQ(Path(1), L"materials\\earth.ltx");
   EXPECT_EQ(Path(2), L"creatures\\human.ltx");
   EXPECT_EQ(Path(3), L"pairs\\materials\\earth\\creatures\\human.ltx");
-  EXPECT_EQ(Path(4), L"pairs\\creatures\\human\\default.ltx");
-  EXPECT_EQ(Path(5), L"pairs\\creatures\\human\\creatures\\human.ltx");
-  EXPECT_EQ(Path(6), L"pairs\\creatures\\human\\materials\\earth.ltx");
+  EXPECT_EQ(Path(4), L"pairs\\creatures\\human\\materials\\earth.ltx");
   EXPECT_EQ(GetArcStringProp(Arc, kpidUserDefined), L"gamemtl");
 }
 
@@ -147,10 +140,10 @@ TEST_F(GameMtl, PairText)
       "own_props = all\r\n"
       "breaking_sounds =\r\n"
       "step_sounds = material\\human\\step\\earth_1,material\\human\\step\\earth_2\r\n"
-      "collide_sounds =\r\ncollide_particles = hit_fx\\hit_earth\r\ncollide_marks =\r\n");
+      "collide_sounds =\r\ncollide_particles =\r\ncollide_marks =\r\n");
   EXPECT_EQ(Text(L"pairs\\creatures\\human\\materials\\earth.ltx"),
       "[material_pair]\r\n"
-      "id = 13\r\n"
+      "id = 11\r\n"
       "parent = 10 ; materials\\earth, creatures\\human\r\n"
       "own_props = step_sounds, collide_sounds\r\n"
       "breaking_sounds =\r\nstep_sounds =\r\ncollide_sounds =\r\ncollide_particles =\r\n"
@@ -173,8 +166,7 @@ TEST_F(GameMtl, UnchangedAndRetypedFilesAreTheSame)
 
 TEST_F(GameMtl, DuplicatePairsGetTheirId)
 {
-  OpenBytes(GameMtlFile(SampleMaterials(), { TestPair(10, 5, 5), TestPair(17, 5, 5), TestPair(11, 5, 1), TestPair(12, 2, 5) },
-      6, 18));
+  OpenBytes(GameMtlFile(SampleMaterials(), { TestPair(10, 5, 5), TestPair(17, 5, 5) }, 6, 18));
   EXPECT_EQ(Path(3), L"pairs\\creatures\\human\\creatures\\human.ltx");
   EXPECT_EQ(Path(4), L"pairs\\creatures\\human\\creatures\\human #17.ltx");
   CBytes out;
@@ -191,7 +183,7 @@ TEST_F(GameMtl, RenamingAMaterialRenamesItsPairs)
   ASSERT_EQ(Update(entries, out), S_OK);
   std::vector<CTestMaterial> materials = SampleMaterials();
   materials[1].Name = "materials\\soil";
-  EXPECT_EQ(out, GameMtlFile(materials, SamplePairs(), 6, 14));
+  EXPECT_EQ(out, GameMtlFile(materials, SamplePairs(), 6, 12));
 
   OpenBytes(out);
   EXPECT_EQ(Path(3), L"pairs\\materials\\soil\\creatures\\human.ltx");
@@ -206,7 +198,7 @@ TEST_F(GameMtl, NewEntriesWithoutIdGetTheNextOnes)
   pair.erase(pair.find("id = 10\r\n"), 9);
   std::vector<CUpdateEntry> entries = KeepAll();
   entries.push_back(NewFile(L"objects/bush.ltx", ToBytes(material)));
-  entries.push_back(NewFile(L"pairs/objects/bush/creatures/human.ltx", ToBytes(pair)));
+  entries.push_back(NewFile(L"pairs/objects/bush/materials/earth.ltx", ToBytes(pair)));
   CBytes out;
   ASSERT_EQ(Update(entries, out), S_OK);
 
@@ -217,11 +209,11 @@ TEST_F(GameMtl, NewEntriesWithoutIdGetTheNextOnes)
   materials.push_back(bush);
   std::vector<CTestPair> pairs = SamplePairs();
   CTestPair bushPair = pairs[0];
-  bushPair.Id = 14;
+  bushPair.Id = 12;
   bushPair.Material0 = 6;
-  bushPair.Material1 = 5;
+  bushPair.Material1 = 2;
   pairs.push_back(bushPair);
-  EXPECT_EQ(out, GameMtlFile(materials, pairs, 7, 15));
+  EXPECT_EQ(out, GameMtlFile(materials, pairs, 7, 13));
 }
 
 TEST_F(GameMtl, CountersNeverGoDown)
@@ -229,81 +221,17 @@ TEST_F(GameMtl, CountersNeverGoDown)
   // Deleting the pair with the highest ID keeps its ID used up.
   OpenBytes(SampleFile());
   CBytes out;
-  ASSERT_EQ(Update({ Keep(0), Keep(1), Keep(2), Keep(3), Keep(4), Keep(5) }, out), S_OK);
-  std::vector<CTestPair> pairs = SamplePairs();
-  pairs.pop_back();
-  EXPECT_EQ(out, GameMtlFile(SampleMaterials(), pairs, 6, 14));
+  ASSERT_EQ(Update({ Keep(0), Keep(1), Keep(2), Keep(3) }, out), S_OK);
+  EXPECT_EQ(out, GameMtlFile(SampleMaterials(), { SamplePairs()[0] }, 6, 12));
 }
 
-// The SDK's rule for pairs: every two materials of which one is dynamic have one, two that
-// aren't have none.
-
-TEST_F(GameMtl, DeletingAMaterialDeletesItsPairs)
+TEST_F(GameMtl, PairsNeedTheirMaterials)
 {
   OpenBytes(SampleFile());
   CBytes out;
-  ASSERT_EQ(Update({ Keep(0), Keep(1), Keep(3), Keep(4), Keep(5), Keep(6) }, out), S_OK);
-  const std::vector<CTestMaterial> materials = SampleMaterials();
-  EXPECT_EQ(out, GameMtlFile({ materials[0], materials[1] }, {}, 6, 14));
-}
-
-TEST_F(GameMtl, DeletingAParentPassesItsValuesOn)
-{
-  // Pair 13 takes what it doesn't set itself from 10: deleting 10 copies that into 13, as the SDK
-  // does. Earth and human still have a pair: 13.
-  OpenBytes(SampleFile());
-  CBytes out;
-  ASSERT_EQ(Update({ Keep(0), Keep(1), Keep(2), Keep(4), Keep(5), Keep(6) }, out), S_OK);
-  std::vector<CTestPair> pairs = SamplePairs();
-  CTestPair b = TestPair(13, 5, 2);
-  b.CollideParticles = pairs[0].CollideParticles;  // inherited; the step and collide sounds were its own
-  EXPECT_EQ(out, GameMtlFile(SampleMaterials(), { pairs[1], pairs[2], b }, 6, 14));
-}
-
-TEST_F(GameMtl, DeletingANeededPairIsRefused)
-{
-  OpenBytes(SampleFile());
-  CBytes out;
-  EXPECT_EQ(Update({ Keep(0), Keep(1), Keep(2), Keep(3), Keep(5), Keep(6) }, out), k_hres_BadText);
-  EXPECT_STREQ(Spec->LastError, "the pair pairs\\default\\creatures\\human can't be deleted while both its materials are "
-      "in the file: one of them is dynamic");
-}
-
-TEST_F(GameMtl, PairsOfTwoStaticMaterialsAreRefused)
-{
-  OpenBytes(SampleFile());
-  std::string pair = Text(L"pairs\\creatures\\human\\default.ltx");
-  pair.erase(pair.find("id = 11\r\n"), 9);
-  std::vector<CUpdateEntry> entries = KeepAll();
-  entries.push_back(NewFile(L"pairs/default/materials/earth.ltx", ToBytes(pair)));
-  CBytes out;
-  EXPECT_EQ(Update(entries, out), k_hres_BadText);
-  EXPECT_STREQ(Spec->LastError, "pairs\\default\\materials\\earth.ltx: neither material of the pair is dynamic; the SDK "
-      "allows pairs only with a dynamic material");
-}
-
-TEST_F(GameMtl, NewDynamicMaterialGetsItsPairs)
-{
-  OpenBytes(SampleFile());
-  std::string dog = Text(L"creatures\\human.ltx");
-  dog.erase(dog.find("id = 5\r\n"), 8);
-  std::vector<CUpdateEntry> entries = KeepAll();
-  entries.push_back(NewFile(L"creatures/dog.ltx", ToBytes(dog)));
-  CBytes out;
-  ASSERT_EQ(Update(entries, out), S_OK);
-
-  // Empty pairs with every material, the earlier material first, as the SDK creates them.
-  std::vector<CTestMaterial> materials = SampleMaterials();
-  CTestMaterial dogMaterial = materials[2];
-  dogMaterial.Id = 6;
-  dogMaterial.Name = "creatures\\dog";
-  materials.push_back(dogMaterial);
-  std::vector<CTestPair> pairs = SamplePairs();
-  pairs.push_back(TestPair(14, 1, 6));
-  pairs.push_back(TestPair(15, 2, 6));
-  pairs.push_back(TestPair(16, 5, 6));
-  pairs.push_back(TestPair(17, 6, 6));
-  EXPECT_EQ(out, GameMtlFile(materials, pairs, 7, 18));
+  EXPECT_EQ(Update({ Keep(0), Keep(1), Keep(3) }, out), k_hres_BadText);
+  EXPECT_STREQ(Spec->LastError,
+      "pairs\\materials\\earth\\creatures\\human.ltx: the pair refers to a material that isn't in the file");
 }
 
 TEST_F(GameMtl, ErrorsInPairs)
@@ -359,10 +287,8 @@ TEST_F(GameMtl, ErrorsInMaterials)
 TEST_F(GameMtl, AmbiguousPairNamesAreShownRaw)
 {
   // pairs\a\b\c is a + b\c or a\b + c.
-  CTestMaterial a = TestMaterial(1, "a");
-  a.Flags = kDynamic;
-  OpenBytes(GameMtlFile({ a, TestMaterial(2, "a\\b"), TestMaterial(3, "b\\c"), TestMaterial(4, "c") },
-      { TestPair(1, 1, 3), TestPair(2, 1, 1), TestPair(3, 1, 2), TestPair(4, 1, 4) }, 5, 5));
+  OpenBytes(GameMtlFile({ TestMaterial(1, "a"), TestMaterial(2, "a\\b"), TestMaterial(3, "b\\c"), TestMaterial(4, "c") },
+      { TestPair(1, 1, 3) }, 5, 2));
   EXPECT_EQ(Path(4), L"pairs\\a\\b\\c.bin");
   CBytes out;
   ASSERT_EQ(Update(KeepAll(), out), S_OK);
@@ -380,7 +306,7 @@ TEST_F(GameMtl, Utf8TextIsConvertedToTheGamesCodePage)
   ASSERT_EQ(Update(entries, out), S_OK);
   std::vector<CTestMaterial> materials = SampleMaterials();
   materials[0].Desc = "\xC7\xE5\xEC\xEB\xFF";
-  EXPECT_EQ(out, GameMtlFile(materials, SamplePairs(), 6, 14));
+  EXPECT_EQ(out, GameMtlFile(materials, SamplePairs(), 6, 12));
 
   entries[0] = Replace(0, L"default.ltx", ToBytes("\xEF\xBB\xBF" + text + "\xE2\x9C\x93"));
   EXPECT_EQ(Update(entries, out), k_hres_BadText);

@@ -120,11 +120,6 @@ the child names of groups always written, and with the owner as an `[_owner]` se
 for none), u32 own properties; `0x1002` string breaking sounds; `0x1003` string step sounds;
 `0x1005` string collide sounds, string collide particles, string collide marks.
 
-Every two materials of which one has the `dynamic` flag (`0x100`) have a pair, and no two others
-do: the SDK's library editor asserts it when it saves, and the game's footstep code uses the pair
-of the surface without checking that there is one. The SDK creates a missing pair with no parent,
-all properties its own and empty strings, the earlier material of the list first.
-
 In all known files, the next IDs are the highest ID + 1. The plugin writes the larger of the old
 value and the highest ID + 1.
 

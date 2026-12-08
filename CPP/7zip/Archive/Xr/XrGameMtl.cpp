@@ -164,21 +164,6 @@ static bool ReadWholeStringZ(const Byte *p, size_t size, AString &s)
   return reader.ReadStringZ(s) && reader.IsAtEnd();
 }
 
-// The flags of a material's record, whatever its layout.
-static bool ReadMaterialFlags(const Byte *record, size_t size, UInt32 &flags)
-{
-  CRecordVector<CChunk> chunks;
-  if (!ReadChunks(record, size, chunks))
-    return false;
-  FOR_VECTOR (i, chunks)
-    if (chunks[i].Id == NMtlChunk::kFlags && chunks[i].Size == 4)
-    {
-      flags = GetUi32(record + chunks[i].Offset);
-      return true;
-    }
-  return false;
-}
-
 // The ID and name in the main chunk, which comes first.
 static bool ReadMaterialMain(const Byte *record, size_t size, UInt32 &id, AString &name)
 {
@@ -689,28 +674,6 @@ static AString IdMessage(const char *start, UInt32 id, const char *end)
   return s;
 }
 
-static const UInt32 kDynamicFlag = 1u << 8;
-static const UInt32 kAllProps = 0xFFFFFFFF;
-
-typedef std::pair<UInt32, UInt32> CMaterialIds;   // the smaller ID first
-
-static CMaterialIds PairKey(UInt32 id0, UInt32 id1)
-{
-  return id0 < id1 ? CMaterialIds(id0, id1) : CMaterialIds(id1, id0);
-}
-
-// What a pair takes from a deleted parent, as the SDK does: the values it doesn't set itself.
-static void TransferFromParent(CPair &pair, const CPair &parent)
-{
-  if (!(pair.OwnProps & (1u << 1))) pair.BreakingSounds = parent.BreakingSounds;
-  if (!(pair.OwnProps & (1u << 2))) pair.StepSounds = parent.StepSounds;
-  if (!(pair.OwnProps & (1u << 4))) pair.CollideSounds = parent.CollideSounds;
-  if (!(pair.OwnProps & (1u << 5))) pair.CollideParticles = parent.CollideParticles;
-  if (!(pair.OwnProps & (1u << 6))) pair.CollideMarks = parent.CollideMarks;
-  pair.Parent = kNoneId;
-  pair.OwnProps = kAllProps;
-}
-
 static HRESULT Build(const CObjectVector<CNewEntry> &entries, const CByteBuffer *oldFile, CByteBuffer &file,
     CBuildError &error)
 {
@@ -811,129 +774,16 @@ static HRESULT Build(const CObjectVector<CNewEntry> &entries, const CByteBuffer 
       return error.Set(pairIndices[k], IdMessage("pair id ", pair.Id, " is already in use"));
     ids.AddToUniqueSorted(pair.Id);
   }
-
-  /*
-    The SDK's rule (its library editor asserts it): every two materials of which one is dynamic
-    have a pair, and two materials that aren't don't. The game's footstep code uses the pair of
-    the surface without checking it. Changes are handled as the SDK's editor does: a deleted
-    material takes its pairs with it, a missing pair is created empty; deleting a pair that
-    still has both its materials is refused.
-  */
-  CRecordVector<UInt32> oldMaterialIds;
-  CObjectVector<CPair> oldPairs;
-  CBoolVector oldPairParsed;   // whether its values are known (its IDs always are)
-  if (oldFile)
-  {
-    const Byte *old = *oldFile;
-    FOR_VECTOR (k, oldTop.Materials)
-    {
-      UInt32 id;
-      AString name;
-      if (ReadMaterialMain(old + oldTop.Materials[k].Offset, oldTop.Materials[k].Size, id, name))
-        oldMaterialIds.AddToUniqueSorted(id);
-    }
-    FOR_VECTOR (k, oldTop.Pairs)
-      oldPairParsed.Add(ParsePair(old + oldTop.Pairs[k].Offset, oldTop.Pairs[k].Size, oldPairs.AddNew()));
-  }
-
-  // Unchanged pairs of deleted materials go with them.
-  for (unsigned k = 0; k < pairs.Size();)
+  FOR_VECTOR (k, pairs)
   {
     const CPair &pair = pairs[k];
-    const bool missing0 = !FindMaterialById(names, pair.Material0);
-    const bool missing1 = !FindMaterialById(names, pair.Material1);
-    if ((missing0 || missing1) && entries[pairIndices[k]].Kept
-        && (!missing0 || oldMaterialIds.FindInSorted(pair.Material0) >= 0)
-        && (!missing1 || oldMaterialIds.FindInSorted(pair.Material1) >= 0))
-    {
-      pairs.Delete(k);
-      pairRecords.Delete(k);
-      pairIndices.Delete(k);
-      continue;
-    }
-    k++;
-  }
-  ids.Clear();
-  FOR_VECTOR (k, pairs)
-    ids.AddToUniqueSorted(pairs[k].Id);
-
-  FOR_VECTOR (k, pairs)
-  {
-    CPair &pair = pairs[k];
     if (!FindMaterialById(names, pair.Material0) || !FindMaterialById(names, pair.Material1))
       return error.Set(pairIndices[k], AString("the pair refers to a material that isn't in the file"));
     if (pair.Parent != kNoneId && ids.FindInSorted(pair.Parent) < 0)
-    {
-      // A parent deleted in this update passes on what the pair took from it.
-      int parent = -1;
-      FOR_VECTOR (o, oldPairs)
-        if (oldPairs[o].Id == pair.Parent && oldPairParsed[o])
-          parent = (int)o;
-      if (parent < 0)
-        return error.Set(pairIndices[k], IdMessage("the parent pair ", pair.Parent, " isn't in the file"));
-      if (pairRecords[k].Size() != 0 && !ParsePair(pairRecords[k], pairRecords[k].Size(), pair))
-        return error.Set(pairIndices[k], AString("not a material pair"));
-      TransferFromParent(pair, oldPairs[(unsigned)parent]);
-      pairRecords[k].Free();
-    }
-  }
-
-  // Which materials are dynamic; materials in a layout the plugin doesn't know are left out.
-  CBoolVector known, dynamic;
-  FOR_VECTOR (k, materials)
-  {
-    UInt32 flags = 0;
-    const bool ok = ReadMaterialFlags(materialRecords[k], materialRecords[k].Size(), flags);
-    known.Add(ok);
-    dynamic.Add(ok && (flags & kDynamicFlag) != 0);
-  }
-  std::set<CMaterialIds> covered;
-  FOR_VECTOR (k, pairs)
-  {
-    const CPair &pair = pairs[k];
-    covered.insert(PairKey(pair.Material0, pair.Material1));
-    int m0 = -1, m1 = -1;
-    FOR_VECTOR (m, materials)
-    {
-      if (materials[m].Id == pair.Material0) m0 = (int)m;
-      if (materials[m].Id == pair.Material1) m1 = (int)m;
-    }
-    if (known[(unsigned)m0] && known[(unsigned)m1] && !dynamic[(unsigned)m0] && !dynamic[(unsigned)m1])
-      return error.Set(pairIndices[k], AString("neither material of the pair is dynamic; the SDK allows pairs only with a dynamic material"));
-  }
-  std::set<CMaterialIds> oldCovered;
-  FOR_VECTOR (o, oldPairs)
-    oldCovered.insert(PairKey(oldPairs[o].Material0, oldPairs[o].Material1));
-
-  FOR_VECTOR (k, pairs)
+      return error.Set(pairIndices[k], IdMessage("the parent pair ", pair.Parent, " isn't in the file"));
     if (pairRecords[k].Size() == 0)
-      WritePair(pairs[k], pairRecords[k]);
-
-  // Missing pairs: refused if deleted, otherwise created empty, the earlier material first.
-  FOR_VECTOR (i, materials)
-    for (unsigned j = i; j < materials.Size(); j++)
-    {
-      if (!known[i] || !known[j] || (!dynamic[i] && !dynamic[j]))
-        continue;
-      const CMaterialIds key = PairKey(materials[i].Id, materials[j].Id);
-      if (covered.count(key))
-        continue;
-      if (oldCovered.count(key) && oldMaterialIds.FindInSorted(materials[i].Id) >= 0
-          && oldMaterialIds.FindInSorted(materials[j].Id) >= 0)
-      {
-        error.Message = "the pair ";
-        error.Message += MakePairName(materials[i].Name, materials[j].Name);
-        error.Message += " can't be deleted while both its materials are in the file: one of them is dynamic";
-        return k_hres_BadText;
-      }
-      CPair pair;
-      pair.Material0 = materials[i].Id;
-      pair.Material1 = materials[j].Id;
-      pair.Id = nextPairId++;
-      pair.OwnProps = kAllProps;
-      WritePair(pair, pairRecords.AddNew());
-      covered.insert(key);
-    }
+      WritePair(pair, pairRecords[k]);
+  }
 
   CByteWriter version, autoInc, materialList, pairList;
   version.WriteUInt16(kVersion);

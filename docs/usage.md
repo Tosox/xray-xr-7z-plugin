@@ -115,16 +115,8 @@ appended (`... #1700.ltx`).
   gets the next free one.
 - A pair refers to its materials by their names (from its file name) and to its parent pair by
   the parent's `id`. Renaming a material renames its pairs.
+- Deleting a material that pairs still use, or a pair that others have as parent, is refused.
 - `own_props` lists what a pair sets itself instead of taking it from its parent (`all` for all).
-- Every two materials of which at least one is `dynamic` (creatures, objects) need a pair; two
-  materials that aren't have none. The SDK requires it, and the game can crash on a missing
-  pair. The plugin keeps it the way the SDK's Shader Editor does:
-  - A new material, or one that becomes `dynamic`, gets the pairs it lacks, empty: no parent,
-    `own_props = all`, no sounds. Fill them in afterwards.
-  - Deleting a material deletes its pairs. Pairs that took values from one of them keep those
-    values and no longer have a parent.
-  - Deleting a pair that is needed, or adding a pair of two materials that aren't `dynamic`, is
-    refused.
 
 ### shaders.xr
 
@@ -196,6 +188,22 @@ written back unchanged. None of the files the plugin was tested with has such en
 | The filename or extension is too long. | A name is longer than the file allows (127 characters in `shaders_xrlc.xr`). |
 | The request is not supported. | A `.bin` entry can't be renamed. |
 | The parameter is incorrect. | An unknown parameter (`-m...` or the *Parameters* field). The plugin has none. |
+
+## What the plugin doesn't check
+
+The plugin checks that a text compiles and that entries that refer to each other by ID are there.
+It doesn't check what the SDK's editors check, so the game can still fail on a file it accepts:
+
+- `gamemtl.xr`: every two materials of which at least one is `dynamic` need a pair, and two that
+  aren't have none. The game can crash when something steps on a material that lacks its pair, so
+  a new dynamic material needs a pair with every material. The SDK also refuses a pair that is its
+  own parent, directly or through other pairs.
+- `shaders.xr`: a blender's properties must keep the types and order of its class. One that is
+  dropped, added or moved stops the game when it loads `shaders.xr`.
+- `lanims.xr`: the SDK keeps `fps` from 0.1 to 1000, `frame_count` from 1 to 100000 and a key at
+  frame 0. The engine's calculations for a light assume these.
+- `particles.xr`: a group whose `effect_name` names an effect that isn't there stops the game when
+  the group plays. Renaming or deleting an effect doesn't change the groups that use it.
 
 ## Limitations
 
