@@ -18,6 +18,7 @@ endif()
 # --- Plugin sources ---------------------------------------------------------
 
 set(XR_SOURCES
+  ${XR_DIR}/Cp1251.cpp
   ${XR_DIR}/XrChunks.cpp
   ${XR_DIR}/XrFormat.cpp
   ${XR_DIR}/XrGameMtl.cpp

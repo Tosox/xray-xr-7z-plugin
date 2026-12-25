@@ -7,6 +7,9 @@
 
 #include "Archive/IArchive.h"
 
+#include "Common/StringConvert.h"
+
+#include "Cp1251.h"
 #include "XrFormat.h"
 
 #include "TestData.h"
@@ -16,6 +19,21 @@ using namespace NArchive::NXr;
 using namespace NXrTest;
 
 namespace {
+
+TEST(Cp1251, ConvertsEveryByteAndBack)
+{
+  AString bytes;
+  for (unsigned c = 1; c < 0x100; c++)
+    bytes.Add_Char((char)(Byte)c);
+  const UString unicode = Cp1251ToUnicode(bytes);
+  ASSERT_EQ(unicode.Len(), bytes.Len());
+#ifdef _WIN32
+  EXPECT_EQ(unicode, MultiByteToUnicodeString(bytes, 1251));
+#endif
+  AString back;
+  ASSERT_TRUE(UnicodeToCp1251(unicode, back));
+  EXPECT_EQ(back, bytes);
+}
 
 struct COpened
 {
