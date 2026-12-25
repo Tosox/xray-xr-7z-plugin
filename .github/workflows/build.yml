@@ -40,3 +40,43 @@ jobs:
           path: |
             _build/${{ matrix.arch }}/bin/Release/*.dll
           retention-days: 1
+
+  build-linux:
+    # Its glibc is the oldest one the .so runs with, so don't raise this without need.
+    runs-on: ubuntu-24.04
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: true
+
+      - name: Configure (CMake Release)
+        run: cmake -S . -B _build/linux -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build _build/linux --parallel
+
+      - name: Test
+        run: ctest --test-dir _build/linux --output-on-failure
+
+      - name: Test with Ubuntu's 7zip
+        run: |
+          sudo apt-get update && sudo apt-get install -y 7zip
+          sudo mkdir -p /usr/lib/7zip/Formats
+          sudo cp _build/linux/bin/XR_x64.so /usr/lib/7zip/Formats/
+          mkdir -p texts/тест
+          printf '[light_animation]\nfps = 15\nframe_count = 30\n\n[keys]\n0 = 255, 255, 255, 0\n' > "texts/тест/lamp.ltx"
+          (cd texts && 7z a ../lanims.xr -txr '*')
+          7z l lanims.xr | grep 'XR-Type = lanims'
+          7z x lanims.xr -oout
+          test -f "out/тест/lamp.ltx"
+          (cd out && 7z a ../again.xr -txr '*')
+          cmp lanims.xr again.xr
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: XR_Linux
+          path: _build/linux/bin/XR_x64.so
+          retention-days: 1
