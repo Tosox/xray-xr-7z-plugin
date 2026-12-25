@@ -5,6 +5,7 @@
 
 #include <string.h>
 
+#include <algorithm>
 #include <string>
 #include <utility>
 #include <vector>
@@ -81,7 +82,7 @@ inline CBytes XrlcRecord(const std::string &name, UInt32 flags, float translucen
 {
   CBytes out(128, 0);
   memcpy(out.data(), name.data(), name.size());
-  memcpy(out.data() + name.size() + 1, padding.data(), padding.size());
+  std::copy(padding.begin(), padding.end(), out.begin() + name.size() + 1);
   PutU32(out, flags);
   PutF32(out, translucency);
   PutF32(out, ambient);

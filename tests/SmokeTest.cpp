@@ -1,7 +1,10 @@
 // Checks that the build itself is sound: the CRC table is initialized and the
-// plugin DLL exports what 7-Zip expects, and nothing else.
+// plugin (.dll or .so) exports what 7-Zip expects, and nothing else.
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
+#include <string.h>
 
 #include <string>
 
@@ -11,6 +14,14 @@
 
 #include "7zip/ICoder.h"
 #include "7zip/Archive/IArchive.h"
+#include "Common/MyWindows.h"
+#include "Common/StringConvert.h"
+#include "Windows/DLL.h"
+#include "Windows/PropVariant.h"
+
+#ifdef _WIN32
+HINSTANCE g_hInstance; // 7-Zip's DLL.cpp wants one
+#endif
 
 namespace {
 
@@ -26,17 +37,11 @@ class PluginDll : public testing::Test
 protected:
   void SetUp() override
   {
-    _module = LoadLibraryA(XR_PLUGIN_PATH);
-    ASSERT_NE(_module, nullptr) << "cannot load " << XR_PLUGIN_PATH;
+    ASSERT_TRUE(_library.Load(us2fs(MultiByteToUnicodeString(XR_PLUGIN_PATH, CP_UTF8))))
+        << "cannot load " << XR_PLUGIN_PATH;
   }
 
-  void TearDown() override
-  {
-    if (_module)
-      FreeLibrary(_module);
-  }
-
-  FARPROC Get(const char *name) const { return GetProcAddress(_module, name); }
+  void *Get(const char *name) const { return (void *)GetProcAddress(_library.Get_HMODULE(), name); }
 
   // GetHandlerProperty2 for the plugin's only format; the caller owns the value.
   PROPVARIANT HandlerProperty(PROPID propID) const
@@ -56,11 +61,11 @@ protected:
     std::wstring s;
     if (value.vt == VT_BSTR)
       s = value.bstrVal;
-    PropVariantClear(&value);
+    NWindows::NCOM::PropVariant_Clear(&value);
     return s;
   }
 
-  HMODULE _module = nullptr;
+  NWindows::NDLL::CLibrary _library;
 };
 
 TEST_F(PluginDll, RegistersOneFormat)
@@ -102,7 +107,7 @@ TEST_F(PluginDll, HasItsOwnFormatId)
   ASSERT_EQ(SysStringByteLen(value.bstrVal), sizeof(GUID));
   GUID clsid;
   memcpy(&clsid, value.bstrVal, sizeof(clsid));
-  PropVariantClear(&value);
+  NWindows::NCOM::PropVariant_Clear(&value);
   EXPECT_EQ(clsid.Data4[5], 0xB1);
 }
 
@@ -120,6 +125,7 @@ TEST_F(PluginDll, ReportsTheProjectVersion)
   EXPECT_EQ(std::string(XR_VERSION).rfind(version, 0), 0u) << XR_VERSION;
 }
 
+#ifdef _WIN32
 // What Explorer shows in the DLL's properties, from Xr.rc.in.
 TEST(PluginFile, CarriesTheProjectVersion)
 {
@@ -136,6 +142,7 @@ TEST(PluginFile, CarriesTheProjectVersion)
   ASSERT_TRUE(VerQueryValueA(&info[0], "\\StringFileInfo\\040904B0\\ProductName", (void **)&value, &len));
   EXPECT_STREQ(value, "Xray XR 7z Plugin");
 }
+#endif
 
 // Read by the Tosox/7zip fork; the name must be undecorated, also on Win32.
 TEST_F(PluginDll, ExportsFormatOptions)

@@ -7,6 +7,12 @@ set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 # Static CRT, so users don't need the Visual C++ redistributable.
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>")
+# The sources below are compiled once, for the plugin and the tests.
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+
+if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
+  set(CMAKE_BUILD_TYPE Release)
+endif()
 
 set(Z7_ROOT ${CMAKE_CURRENT_SOURCE_DIR}/third_party/7zip)
 set(XR_DIR ${CMAKE_CURRENT_SOURCE_DIR}/CPP/7zip/Archive/Xr)
@@ -92,6 +98,11 @@ set(Z7_SOURCES
   ${Z7_ROOT}/C/Threads.c
 )
 
+if(NOT WIN32)
+  # The Windows functions that 7-Zip uses, such as those for BSTR and PROPVARIANT.
+  list(APPEND Z7_SOURCES ${Z7_ROOT}/CPP/Common/MyWindows.cpp)
+endif()
+
 # --- Core: everything except the DLL entry points ---------------------------
 # An OBJECT library (not STATIC), so that self-registering objects such as the
 # CRC table initializer in CRC.cpp are never dropped by the linker.
@@ -108,33 +119,39 @@ target_include_directories(xr_core PUBLIC
   ${Z7_ROOT}/C
 )
 
-target_compile_definitions(xr_core PUBLIC
-  _WIN32_WINNT=0x0601
-  UNICODE
-  _UNICODE
-  _CRT_SECURE_NO_WARNINGS
-)
+if(WIN32)
+  target_compile_definitions(xr_core PUBLIC
+    _WIN32_WINNT=0x0601
+    UNICODE
+    _UNICODE
+    _CRT_SECURE_NO_WARNINGS
+  )
+else()
+  find_package(Threads REQUIRED)
+  target_link_libraries(xr_core PUBLIC Threads::Threads)
+  # As in 7-Zip's makefiles (7zip_gcc.mak).
+  target_compile_definitions(xr_core PUBLIC _REENTRANT _FILE_OFFSET_BITS=64)
+endif()
 
 if(MSVC)
   target_compile_options(xr_core PUBLIC /utf-8 $<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
   # Our own code is held to a stricter standard than the third-party sources.
   set_source_files_properties(${XR_SOURCES} ${XR_DIR}/XrRegister.cpp ${XR_DIR}/XrExports.cpp PROPERTIES COMPILE_OPTIONS "/W4;/WX")
+else()
+  set_source_files_properties(${XR_SOURCES} ${XR_DIR}/XrRegister.cpp ${XR_DIR}/XrExports.cpp PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra")
 endif()
 
-# --- Plugin DLL -------------------------------------------------------------
+# --- Plugin (.dll or .so) ---------------------------------------------------
 
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
   set(XR_DLL_NAME XR_x64)
 else()
   set(XR_DLL_NAME XR_x86)
 endif()
-configure_file(${XR_DIR}/Xr.rc.in ${CMAKE_BINARY_DIR}/Xr.rc @ONLY)
 
 add_library(Xr SHARED
   ${XR_DIR}/XrRegister.cpp
   ${XR_DIR}/XrExports.cpp
-  ${XR_DIR}/Xr.def
-  ${CMAKE_BINARY_DIR}/Xr.rc
   ${Z7_ROOT}/CPP/7zip/Archive/ArchiveExports.cpp
 )
 target_link_libraries(Xr PRIVATE xr_core)
@@ -143,8 +160,18 @@ target_compile_definitions(Xr PRIVATE
   XR_VERSION_MINOR=${PROJECT_VERSION_MINOR}
 )
 
+if(WIN32)
+  configure_file(${XR_DIR}/Xr.rc.in ${CMAKE_BINARY_DIR}/Xr.rc @ONLY)
+  target_sources(Xr PRIVATE ${XR_DIR}/Xr.def ${CMAKE_BINARY_DIR}/Xr.rc)
+else()
+  target_link_options(Xr PRIVATE "LINKER:--version-script=${XR_DIR}/Xr.map" "LINKER:--no-undefined")
+  set_target_properties(Xr PROPERTIES LINK_DEPENDS ${XR_DIR}/Xr.map)
+endif()
+
 set_target_properties(Xr PROPERTIES
+  PREFIX ""
   OUTPUT_NAME ${XR_DLL_NAME}
+  LIBRARY_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
   RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}/bin"
 )
 

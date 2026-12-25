@@ -20,14 +20,19 @@ add_executable(xr_tests
   SmokeTest.cpp
   TextTest.cpp
   ${Z7_ROOT}/CPP/7zip/Common/FileStreams.cpp
+  ${Z7_ROOT}/CPP/Windows/DLL.cpp
 )
 
 target_link_libraries(xr_tests PRIVATE xr_core GTest::gtest_main)
 
-# The smoke test loads the real plugin DLL.
+# The smoke test loads the real plugin.
 add_dependencies(xr_tests Xr)
 target_compile_definitions(xr_tests PRIVATE XR_PLUGIN_PATH="$<TARGET_FILE:Xr>" XR_VERSION="${PROJECT_VERSION}")
-target_link_libraries(xr_tests PRIVATE version)
+if(WIN32)
+  target_link_libraries(xr_tests PRIVATE version)
+else()
+  target_link_libraries(xr_tests PRIVATE ${CMAKE_DL_LIBS})
+endif()
 
 include(GoogleTest)
 gtest_discover_tests(xr_tests DISCOVERY_MODE PRE_TEST)

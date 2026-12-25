@@ -186,7 +186,8 @@ static bool FromText(const AString &name, const CText &text, CByteBuffer &record
   Byte nameField[kNameSize];
   memset(nameField, 0, sizeof(nameField));
   memcpy(nameField, name.Ptr(), name.Len());
-  memcpy(nameField + name.Len() + 1, padding, padding.Size());
+  if (padding.Size() != 0) // an empty buffer is a null pointer, which memcpy() mustn't get
+    memcpy(nameField + name.Len() + 1, padding, padding.Size());
 
   CByteWriter writer;
   writer.WriteBytes(nameField, sizeof(nameField));

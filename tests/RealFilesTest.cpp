@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 
+#include <filesystem>
 #include <string>
 #include <vector>
 
@@ -16,7 +17,6 @@
 #include "Common/MyCom.h"
 #include "Common/StringConvert.h"
 #include "Common/Wildcard.h"
-#include "Windows/FileFind.h"
 #include "7zip/Common/FileStreams.h"
 #include "7zip/Common/StreamUtils.h"
 
@@ -35,36 +35,37 @@ namespace {
 
 void AddXrFiles(const FString &path, std::vector<FString> &files)
 {
-  NWindows::NFile::NFind::CFileInfo info;
-  if (!info.Find(path))
-    return;
-  if (!info.IsDir())
+  namespace fs = std::filesystem;
+  if (!fs::is_directory(path.Ptr()))
   {
-    files.push_back(path);
+    if (fs::exists(path.Ptr()))
+      files.push_back(path);
     return;
   }
-  NWindows::NFile::NFind::CEnumerator enumerator;
-  enumerator.SetDirPrefix(path + FTEXT("\\"));
-  NWindows::NFile::NFind::CFileInfo child;
-  while (enumerator.Next(child))
+  for (const fs::directory_entry &entry : fs::recursive_directory_iterator(path.Ptr()))
   {
-    const FString childPath = path + FTEXT("\\") + child.Name;
-    if (child.IsDir())
-      AddXrFiles(childPath, files);
-    else if (child.Name.Len() > 3 && StringsAreEqualNoCase_Ascii(child.Name.RightPtr(3), ".xr"))
-      files.push_back(childPath);
+    const FString file(entry.path().c_str());
+    if (entry.is_regular_file() && file.Len() > 3 && StringsAreEqualNoCase_Ascii(file.RightPtr(3), ".xr"))
+      files.push_back(file);
   }
 }
 
 std::vector<FString> GetTestFiles()
 {
   std::vector<FString> files;
+#ifdef _WIN32
   // Read as UTF-16: getenv() would give the ANSI code page and lose characters such as the
   // Cyrillic in some game folders.
   const wchar_t *list = _wgetenv(L"XR_TEST_FILES");
   if (!list)
     return files;
   const UString s(list);
+#else
+  const char *list = getenv("XR_TEST_FILES");
+  if (!list)
+    return files;
+  const UString s = MultiByteToUnicodeString(list, CP_UTF8);
+#endif
   int start = 0;
   for (;;)
   {
