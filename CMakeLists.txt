@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(xr_plugin VERSION 1.0.0 LANGUAGES C CXX)
+project(xr_plugin VERSION 1.1.0 LANGUAGES C CXX)
 
 option(XR_BUILD_TESTS "Build the unit tests" ON)
 

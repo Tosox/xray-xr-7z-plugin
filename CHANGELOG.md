@@ -1,5 +1,17 @@
 # Changelog
 
+## v1.1.0
+
+The plugin now also runs on Linux, for the `7z` command.
+
+### Added
+- Linux support: `XR_x64.so` for the `7z` command on 64-bit systems. The
+  [usage guide](https://github.com/Tosox/xray-xr-7z-plugin/blob/master/docs/usage.md#linux)
+  explains the installation and requirements.
+
+### Changed
+- Windows and Linux have separate downloads.
+
 ## v1.0.0
 
 A rewrite of the plugin, tested against every file type it reads and in nine games.
