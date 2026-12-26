@@ -9,6 +9,7 @@
 #include "Archive/Common/ItemNameUtils.h"
 #include "Archive/IArchive.h"
 
+#include "Cp1251.h"
 #include "XrFormat.h"
 
 namespace NArchive {
@@ -48,7 +49,7 @@ UString CEntry::GetPath() const
     name += Extension;
   if (Raw)
     name += kRawExtension;
-  UString path = MultiByteToUnicodeString(name, kNameCodePage);
+  UString path = Cp1251ToUnicode(name);
   path.Replace(L'\\', L'/');
   return NItemName::GetOsPath(path);
 }
@@ -93,9 +94,8 @@ bool ParseTextFile(const Byte *p, size_t size, CText &text, AString &error)
     return false;
   }
   const UString unicode = MultiByteToUnicodeString(utf8, CP_UTF8);
-  bool defaultCharUsed = false;
-  const AString cp1251 = UnicodeStringToMultiByte(unicode, kNameCodePage, '_', defaultCharUsed);
-  if (defaultCharUsed || MultiByteToUnicodeString(cp1251, kNameCodePage) != unicode)
+  AString cp1251;
+  if (!UnicodeToCp1251(unicode, cp1251))
   {
     error = "the file has characters that the game's code page (Windows-1251) can't store";
     return false;
@@ -174,11 +174,8 @@ HRESULT PathToEntryName(const UString &path, AString &name, AString &extension, 
   if (s.IsEmpty() || s.Back() == L'\\' || s.Find(L"\\\\") >= 0 || wrapped.Find(L"\\.\\") >= 0 || wrapped.Find(L"\\..\\") >= 0)
     return k_hres_BadName;
 
-  bool defaultCharUsed = false;
-  name = UnicodeStringToMultiByte(s, kNameCodePage, '_', defaultCharUsed);
-  // The round trip also catches Windows' "best fit" replacements, which change ü to u without
-  // reporting it: a name must be stored exactly as given, or the game won't find it.
-  if (defaultCharUsed || MultiByteToUnicodeString(name, kNameCodePage) != s)
+  // A name must be stored exactly as given, or the game won't find it.
+  if (!UnicodeToCp1251(s, name))
     return k_hres_NotInCodePage;
   return S_OK;
 }

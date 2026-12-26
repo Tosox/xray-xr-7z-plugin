@@ -4,6 +4,10 @@
 #ifndef ZIP7_INC_XR_FORMAT_H
 #define ZIP7_INC_XR_FORMAT_H
 
+#ifndef _WIN32
+#include <errno.h>
+#endif
+
 #include "Common/MyBuffer.h"
 #include "Common/MyString.h"
 #include "Common/MyTypes.h"
@@ -14,8 +18,17 @@
 namespace NArchive {
 namespace NXr {
 
-// Names are stored in the Windows Cyrillic code page, like the games' text files.
-const unsigned kNameCodePage = 1251;
+#ifndef _WIN32
+// 7-Zip's errors on Linux are errno values. These are the closest ones to those Windows errors
+// that 7-Zip doesn't translate itself.
+#define ERROR_FILE_TOO_LARGE          EFBIG
+#define ERROR_FILENAME_EXCED_RANGE    ENAMETOOLONG
+#define ERROR_INVALID_DATA            EBADMSG
+#define ERROR_INVALID_NAME            EINVAL
+#define ERROR_NOT_SUPPORTED           EOPNOTSUPP
+#define ERROR_NO_UNICODE_TRANSLATION  EILSEQ
+#define ERROR_UNSUPPORTED_TYPE        EMEDIUMTYPE
+#endif
 
 // Update errors that 7-Zip shows with a message naming the problem.
 const HRESULT k_hres_BadName = HRESULT_FROM_WIN32(ERROR_INVALID_NAME);              // empty name or part
@@ -46,7 +59,7 @@ extern const char * const kLtxExtensions[]; // { kTextExtension, NULL }
 // fixed-size record. 7-Zip shows its name as the path, and its text as the contents.
 struct CEntry
 {
-  AString Name;       // CP1251, '\' separators
+  AString Name;       // CP1251 (Cp1251.h), like the games' text files, with '\' separators
   AString Extension;  // of its text: ".ltx", or ".pe" and ".pg" for particles
   CByteBuffer Record;
   CByteBuffer Text;   // empty for raw entries

@@ -3,6 +3,7 @@
 - [Installation](#installation)
 - [Opening and editing](#opening-and-editing)
 - [Creating a new .xr file](#creating-a-new-xr-file)
+- [Linux](#linux)
 - [Text files](#text-files)
 - [The kinds of files](#the-kinds-of-files)
 - [Entries shown as .bin](#entries-shown-as-bin)
@@ -12,14 +13,14 @@
 
 ## Installation
 
-1. Download the latest release zip from [Releases](https://github.com/Tosox/xray-xr-7z-plugin/releases).
+1. Download the latest `windows.zip` from [Releases](https://github.com/Tosox/xray-xr-7z-plugin/releases).
 2. Pick the DLL that matches your 7‑Zip:
    - `XR_x64.dll` for 64‑bit 7‑Zip (most installs)
    - `XR_x86.dll` only if you run 32‑bit 7‑Zip
 3. Copy it into 7‑Zip's `Formats` folder, for example `C:\Program Files\7-Zip\Formats`. Create the folder if it isn't there.
 
 The plugin works with 7‑Zip 19.00 and later, and next to the
-[DB plugin](https://github.com/Tosox/xray-db-7z-plugin).
+[DB plugin](https://github.com/Tosox/xray-db-7z-plugin). On Linux, see [Linux](#linux).
 
 ## Opening and editing
 
@@ -57,6 +58,46 @@ same kind; folders that only hold them are fine.
 
 The order of the entries in a new file is the order in which 7-Zip adds the files, usually
 alphabetical. The games look entries up by name, so the order doesn't matter to them.
+
+## Linux
+
+`XR_x64.so` is the same plugin for the `7z` command on 64-bit (x86-64) Linux. Download the latest
+`linux.tar.gz` from [Releases](https://github.com/Tosox/xray-xr-7z-plugin/releases) and unpack it.
+Put the plugin into the `Formats` folder next to `7z.so`, and create that folder if it isn't there:
+
+```sh
+sudo mkdir -p /usr/lib/7zip/Formats
+sudo cp bin/XR_x64.so /usr/lib/7zip/Formats/
+7z i | grep ' xr '    # shows the plugin's format if it was loaded
+```
+
+It needs:
+
+- a `7z` that can load plugins, which is one that comes with a `7z.so`, in version 23.01 or later.
+  The `7zip` packages of CachyOS, Arch, Debian 13 and Ubuntu 24.04 are; the `7zz` and `7za`
+  commands aren't. `p7zip` doesn't work either: `7z i` lists the plugin there, but `7z` crashes
+  when it uses it. Run `7z` alone to see which one you have;
+- glibc 2.34 or later.
+
+Everything works as described in this guide, but only on the command line. Archive managers such as
+Ark don't know the format, even though some of them use `7z`. To edit an entry, extract it, change
+it, and put it back:
+
+```sh
+7z x gamemtl.xr -omaterials                 # extract
+cd materials
+7z u ../gamemtl.xr creatures/human.ltx      # put one entry back
+7z a ../new_gamemtl.xr -txr '*'             # or pack all of them into a new file
+```
+
+The names on disk must have the same upper and lower case as in the `.xr` file. 7-Zip on Linux
+takes `Human.ltx` and `human.ltx` for two entries, and the plugin then refuses the update, as the
+games don't distinguish them. The switch `-ssc-` makes 7-Zip ignore the case.
+
+A new file can have its entries in another order than on Windows, as 7-Zip sorts names differently.
+
+Editors on Linux save plain UTF-8. Convert text with Cyrillic to Windows-1251, or save it as UTF-8
+with BOM; see [Text files](#text-files).
 
 ## Text files
 
@@ -188,6 +229,19 @@ written back unchanged. None of the files the plugin was tested with has such en
 | The filename or extension is too long. | A name is longer than the file allows (127 characters in `shaders_xrlc.xr`). |
 | The request is not supported. | A `.bin` entry can't be renamed. |
 | The parameter is incorrect. | An unknown parameter (`-m...` or the *Parameters* field). The plugin has none. |
+
+On Linux, 7-Zip shows the messages of the system instead:
+
+| Message | Meaning |
+|---|---|
+| Bad message | A text file doesn't compile ("The data is invalid" above). |
+| Wrong medium type | The file doesn't belong ("Data of this type is not supported"). |
+| File exists | Two entries would have the same name. |
+| Invalid or incomplete multibyte or wide character | A name has a character that Windows-1251 can't store. |
+| Invalid argument | An invalid entry name ("The filename, directory name, or volume label syntax is incorrect"). |
+| File name too long | A name is longer than the file allows. |
+| Operation not supported | A `.bin` entry can't be renamed. |
+| One or more arguments are invalid | An unknown parameter. |
 
 ## What the plugin doesn't check
 

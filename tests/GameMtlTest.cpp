@@ -68,7 +68,7 @@ protected:
     return n;
   }
 
-  std::wstring Path(UInt32 index) { return std::wstring(GetStringProp(Arc, index, kpidPath).Ptr()); }
+  std::wstring Path(UInt32 index) { return std::wstring(GetPathProp(Arc, index).Ptr()); }
 
   int Find(const std::wstring &path)
   {

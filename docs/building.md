@@ -20,6 +20,23 @@
    - `_build/x64/bin/Release/XR_x64.dll`
    - `_build/Win32/bin/Release/XR_x86.dll`
 
+### Linux
+
+With gcc and CMake 3.21 or later:
+
+```sh
+git submodule update --init --recursive
+cmake -S . -B _build/linux
+cmake --build _build/linux --parallel
+ctest --test-dir _build/linux
+```
+
+The result is `_build/linux/bin/XR_x64.so`. The release's `.so` is built on Ubuntu 24.04.
+
+**Distribution notes:** no code or build step is specific to a distribution, CachyOS included. All
+Linux-only parts are behind `#ifndef _WIN32` in the code and `if(NOT WIN32)` or `else()` in CMake.
+Something that only one distribution needs should get a comment that names it, and a line here.
+
 ## Tests
 
 - `ctest` runs the unit tests: every kind of file is built from its description, opened, shown
@@ -52,7 +69,9 @@
   - `XrText.*`, `XrChunks.*` - the text form (INI-like, exact numbers) and binary chunks
   - `XrParticles.cpp`, `XrParticleActions.*` - `particles.xr`, and its actions and their compiler
   - `XrGameMtl.cpp`, `XrShaders.cpp`, `XrLanims.cpp`, `XrSenvironment.cpp`, `XrShadersXrlc.cpp` - the other kinds
-  - `XrRegister.cpp`, `XrExports.cpp` - format registration, DLL exports and the options for the fork's dialog
+  - `XrRegister.cpp` - format registration and the options for the fork's dialog
+  - `XrExports.cpp`, `Xr.def` (Windows), `Xr.map` (Linux) - what the plugin exports
+  - `Cp1251.*` - the code page of the names and texts
 - `docs/xr-format.md` - description of the file formats
 - `tests` - unit tests (GoogleTest); `tests/game` - tests against installed games
 - `third_party/7zip` - upstream 7‑Zip sources

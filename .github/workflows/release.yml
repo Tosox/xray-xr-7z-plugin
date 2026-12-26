@@ -71,14 +71,18 @@ jobs:
           path: artifact
 
       # Exact names, so that a missing file fails the release instead of leaving it out.
-      - name: Create release zip
+      - name: Create the Windows and Linux downloads
         run: |
+          name=${{ env.PLUGIN_NAME }}-${{ github.event.inputs.build-ver }}
           mkdir -p release/bin release/licenses
-          cp artifact/XR_x64/XR_x64.dll artifact/XR_Win32/XR_x86.dll release/bin/
           cp LICENSE NOTICE release/
           cp third_party/7zip/DOC/License.txt release/licenses/7zip-License.txt
+          cp -r release $name-linux
+          cp artifact/XR_Linux/XR_x64.so $name-linux/bin/
+          tar -czf $name-linux.tar.gz $name-linux
+          cp artifact/XR_x64/XR_x64.dll artifact/XR_Win32/XR_x86.dll release/bin/
           cd release
-          zip -r ../${{ env.PLUGIN_NAME }}-${{ github.event.inputs.build-ver }}.zip .
+          zip -r ../$name-windows.zip .
 
       - name: Create GitHub release
         uses: softprops/action-gh-release@v2
@@ -89,7 +93,8 @@ jobs:
           name: ${{ github.event.inputs.build-ver }}
           body_path: artifact/release-notes/release-notes.md
           files: |
-            ${{ env.PLUGIN_NAME }}-${{ github.event.inputs.build-ver }}.zip
+            ${{ env.PLUGIN_NAME }}-${{ github.event.inputs.build-ver }}-windows.zip
+            ${{ env.PLUGIN_NAME }}-${{ github.event.inputs.build-ver }}-linux.tar.gz
           draft: false
           prerelease: false
           make_latest: true
